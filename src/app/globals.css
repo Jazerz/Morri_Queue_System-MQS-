@@ -2561,6 +2561,23 @@ label textarea {
   display: block;
   font-weight: 500;
 }
+.queue-notes textarea {
+  min-height: 80px;
+  padding: 9px;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.queue-notes-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.queue-notes-actions .button {
+  flex: 1;
+  min-width: 0;
+  padding: 6px;
+  font-size: 11px;
+}
 .queue-status-select {
   min-height: 38px;
   padding: 8px;

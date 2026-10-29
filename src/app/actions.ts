@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireAdmin, AccessError } from "@/lib/auth";
 import { supabaseServer, configured } from "@/lib/supabase/server";
 import { bookingSchema, priceSchema } from "@/lib/validation";
+import { getBooking } from "@/lib/data";
 import type { ActionResult } from "@/lib/types";
 
 function failure(error: unknown): ActionResult {
@@ -101,6 +102,58 @@ export async function changeStatus(
     return { ok: true };
   } catch (e) {
     return failure(e);
+  }
+}
+export async function saveBookingNotes(
+  id: string,
+  version: number,
+  notes = "",
+): Promise<ActionResult> {
+  try {
+    const { db } = await requireAdmin();
+    const parsed = z
+      .object({
+        id: z.uuid(),
+        version: z.number().int().positive(),
+        notes: z.string().max(4000, "หมายเหตุยาวได้ไม่เกิน 4,000 ตัวอักษร"),
+      })
+      .safeParse({ id, version, notes });
+    if (!parsed.success)
+      return { ok: false, error: parsed.error.issues[0].message };
+    // Fetch the complete queue server-side: calendar results may contain only
+    // cameras in the visible range. Keep every camera and gadget when saving.
+    const booking = await getBooking(db, parsed.data.id);
+    if (booking.version !== parsed.data.version)
+      return failure({ code: "40001" });
+    const { error } = await db.rpc("save_booking", {
+      payload: {
+        id: booking.id,
+        expected_version: parsed.data.version,
+        customer_name: booking.customer_name,
+        phone: booking.phone,
+        address: booking.address,
+        notes: parsed.data.notes,
+        start_date: booking.start_date,
+        end_date: booking.end_date,
+        delivery_method_id: booking.delivery_method_id,
+        appointment_time: booking.appointment_time ?? null,
+        return_appointment_time: booking.return_appointment_time ?? null,
+        status: booking.status,
+        cameras: booking.booking_cameras.map((camera) => ({
+          unit_id: camera.unit_id,
+          price: camera.price,
+        })),
+        gadgets: booking.booking_gadgets.map((gadget) => ({
+          gadget_id: gadget.gadget_id,
+          quantity: gadget.quantity,
+        })),
+      },
+    });
+    if (error) throw error;
+    revalidatePath("/", "layout");
+    return { ok: true, id: booking.id };
+  } catch (error) {
+    return failure(error);
   }
 }
 const name = z.string().trim().min(1).max(120),

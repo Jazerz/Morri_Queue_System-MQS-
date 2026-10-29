@@ -14,7 +14,13 @@ import {
   RefreshCw,
   ArrowUpRight,
 } from "lucide-react";
-import type { Booking, BookingInput, Catalog, Status } from "@/lib/types";
+import type {
+  ActionResult,
+  Booking,
+  BookingInput,
+  Catalog,
+  Status,
+} from "@/lib/types";
 import { statuses } from "@/lib/types";
 import {
   addDays,
@@ -32,7 +38,7 @@ import { PreparationDashboard } from "./preparation-dashboard";
 import { cameraColors } from "@/lib/calendar-colors";
 import { occupiedInterval } from "@/lib/booking-availability";
 import { cameraWeekRows, type CameraPeriod } from "@/lib/calendar-layout";
-import { changeStatus } from "@/app/actions";
+import { changeStatus, saveBookingNotes } from "@/app/actions";
 export function CalendarView({
   catalog,
   demoBookings,
@@ -251,6 +257,52 @@ export function CalendarView({
         ),
     );
   const isTodayLoaded = range.start <= today && range.end >= today;
+  async function reloadBooking(id: string) {
+    const response = await fetch(`/api/bookings?id=${id}`, {
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error("โหลดคิวล่าสุดไม่สำเร็จ");
+    const updated: Booking = await response.json();
+    setBookings((current) =>
+      current.map((item) => (item.id === updated.id ? updated : item)),
+    );
+    return updated;
+  }
+  async function bookingNotesSaved(
+    booking: Booking,
+    notes: string,
+    version: number,
+  ): Promise<ActionResult> {
+    setStatusError("");
+    setSuccess("");
+    let saved = false;
+    try {
+      const result: ActionResult = demoBookings
+        ? {
+            ok: false,
+            error:
+              "โหมดตัวอย่างไม่บันทึกข้อมูล กรุณาเชื่อม Supabase เพื่อใช้งานจริง",
+          }
+        : await saveBookingNotes(booking.id, version, notes);
+      if (!result.ok) {
+        setStatusError(result.error);
+        return result;
+      }
+      saved = true;
+      await reloadBooking(booking.id);
+      setSuccess(`บันทึกหมายเหตุคิว MQS-${booking.reference} เรียบร้อยแล้ว`);
+      return result;
+    } catch {
+      const result: ActionResult = {
+        ok: false,
+        error: saved
+          ? "บันทึกหมายเหตุแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ กรุณาโหลดตารางล่าสุด"
+          : "ไม่สามารถเชื่อมต่อได้ กรุณาลองอีกครั้ง",
+      };
+      setStatusError(result.error);
+      return result;
+    }
+  }
   async function bookingStatusChanged(booking: Booking, nextStatus: Status) {
     setStatusError("");
     setSuccess("");
@@ -273,14 +325,7 @@ export function CalendarView({
       }
       saved = true;
       // Read back the authoritative version before enabling another status edit.
-      const response = await fetch(`/api/bookings?id=${booking.id}`, {
-        cache: "no-store",
-      });
-      if (!response.ok) throw new Error("โหลดสถานะล่าสุดไม่สำเร็จ");
-      const updated: Booking = await response.json();
-      setBookings((current) =>
-        current.map((item) => (item.id === updated.id ? updated : item)),
-      );
+      const updated = await reloadBooking(booking.id);
       if (
         status !== "all" &&
         (status ? status !== updated.status : updated.status === "cancelled")
@@ -707,6 +752,7 @@ export function CalendarView({
             onOpen={(id) => void openBooking(id)}
             onSaved={bookingSaved}
             onStatusChange={bookingStatusChanged}
+            onNotesSave={bookingNotesSaved}
             onRefresh={() => setReload((n) => n + 1)}
             onNavigate={(direction) => {
               const date = new Date(`${range.start}T00:00:00Z`);

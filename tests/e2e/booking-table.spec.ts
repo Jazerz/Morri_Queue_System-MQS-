@@ -42,6 +42,8 @@ async function openIsolatedWorkspace(page: Page) {
   let rejectSave = false;
   let rejectedStatus: "conflict" | "stale" | null = null;
   const statusWrites: { id: string; version: number; status: Status }[] = [];
+  const noteWrites: { id: string; version: number; notes: string }[] = [];
+  let rejectNotes = false;
   await page.route(/\/test-(workspace|table)(\?.*)?$/, (route) =>
     route.fulfill({
       contentType: "text/html",
@@ -163,6 +165,30 @@ async function openIsolatedWorkspace(page: Page) {
     });
     await route.fulfill({ json: { ok: true } });
   });
+  await page.route("**/test-booking-notes", async (route) => {
+    const input = route.request().postDataJSON() as {
+      id: string;
+      version: number;
+      notes: string;
+    };
+    noteWrites.push(input);
+    if (rejectNotes)
+      return route.fulfill({
+        json: { ok: false, error: "บันทึกหมายเหตุไม่สำเร็จ กรุณาลองอีกครั้ง" },
+      });
+    const booking = bookings.find((item) => item.id === input.id)!;
+    if (input.version !== booking.version)
+      return route.fulfill({
+        json: {
+          ok: false,
+          code: "stale",
+          error: "มีแอดมินแก้ไขคิวนี้แล้ว กรุณาโหลดคิวล่าสุดก่อนแก้ไข",
+        },
+      });
+    booking.notes = input.notes;
+    booking.version += 1;
+    await route.fulfill({ json: { ok: true, id: booking.id } });
+  });
   await page.goto("/test-table");
   await expect(
     page.getByRole("heading", { name: "ตารางคิวเช่ากล้อง" }),
@@ -173,6 +199,10 @@ async function openIsolatedWorkspace(page: Page) {
       rejectSave = value;
     },
     statusWrites,
+    noteWrites,
+    rejectNotes: (value: boolean) => {
+      rejectNotes = value;
+    },
     rejectStatus: (value: "conflict" | "stale" | null) => {
       rejectedStatus = value;
     },
@@ -209,7 +239,12 @@ test("left menu opens the table after dashboard with model tabs, scrolling and c
   await expect(sidebar.locator(".queue-records tbody tr")).toHaveCount(7);
   const first = sidebar.locator(".queue-records tbody tr").first();
   await expect(first.locator(".queue-rental-dates")).toHaveText(/^1 - 2 /);
-  await expect(first.locator(".queue-notes")).toContainText("ข้อมูลจำลอง");
+  await expect(first.locator(".queue-notes textarea")).toHaveValue(
+    /ข้อมูลจำลอง/,
+  );
+  await expect(first.locator(".queue-notes textarea")).not.toHaveAttribute(
+    "required",
+  );
   await expect(first.getByRole("combobox")).toHaveValue("returned");
   await first.getByRole("combobox").selectOption("booked");
   await expect(page.locator(".notice[role='alert']")).toContainText(
@@ -314,7 +349,7 @@ test("table and calendar create and edit the same queues, including another mont
   await expect(sidebar.locator(".queue-rental-dates")).toHaveText(
     "10 - 12 มกราคม 2573",
   );
-  await expect(sidebar.locator(".queue-notes")).toHaveText(
+  await expect(sidebar.locator(".queue-notes textarea")).toHaveValue(
     "รับกล้องก่อนเที่ยง\nแนบแบตเตอรี่สำรอง",
   );
   await expect(sidebar.locator(".queue-records")).toContainText(
@@ -415,7 +450,7 @@ test("status dropdown keeps all cameras in a queue consistent and preserves data
   await expect(selects.first()).toHaveValue("cancelled");
   await expect(selects.last()).toHaveValue("cancelled");
   await expect(records.locator("tbody tr")).toHaveCount(2);
-  await expect(records.locator(".queue-notes").first()).toHaveText(
+  await expect(records.locator(".queue-notes textarea").first()).toHaveValue(
     booking.notes,
   );
   expect(booking.version).toBe(1);
@@ -442,7 +477,7 @@ test("status dropdown keeps all cameras in a queue consistent and preserves data
   await expect(selects.last()).toHaveValue("returned");
   expect(state.statusWrites.at(-1)?.version).toBe(3);
   expect(booking.version).toBe(4);
-  await expect(records.locator(".queue-notes").first()).toHaveText(
+  await expect(records.locator(".queue-notes textarea").first()).toHaveValue(
     booking.notes,
   );
   await records
@@ -452,4 +487,93 @@ test("status dropdown keeps all cameras in a queue consistent and preserves data
   await expect(
     page.locator(".fc-daygrid-event.event-returned").first(),
   ).toBeVisible();
+});
+
+test("optional notes can be typed, saved, cleared and retried without losing a draft or another admin's changes", async ({
+  page,
+}) => {
+  const state = await openIsolatedWorkspace(page);
+  const samples = demoBookings();
+  const booking: Booking = {
+    ...samples[0],
+    notes: "",
+    booking_cameras: [
+      samples[0].booking_cameras[0],
+      { ...samples[1].booking_cameras[0], booking_id: samples[0].id },
+    ],
+  };
+  state.bookings.push(booking);
+  await page.getByRole("button", { name: "โหลดตารางล่าสุด" }).click();
+  const notes = page.locator(".queue-records .queue-notes textarea");
+  await expect(notes).toHaveCount(2);
+  await expect(notes.first()).toHaveValue("");
+  await expect(notes.first()).not.toHaveAttribute("required");
+  await notes.first().fill("รับกล้องก่อนเที่ยง\nฝากเตรียมแบตเตอรี่");
+  await expect(notes.last()).toHaveValue(
+    "รับกล้องก่อนเที่ยง\nฝากเตรียมแบตเตอรี่",
+  );
+  state.rejectNotes(true);
+  await page
+    .getByRole("button", { name: /^บันทึกหมายเหตุคิว/ })
+    .first()
+    .click();
+  await expect(page.getByRole("alert")).toContainText(
+    "บันทึกหมายเหตุไม่สำเร็จ",
+  );
+  await expect(notes.first()).toHaveValue(
+    "รับกล้องก่อนเที่ยง\nฝากเตรียมแบตเตอรี่",
+  );
+  expect(booking.notes).toBe("");
+  state.rejectNotes(false);
+  await page
+    .getByRole("button", { name: /^บันทึกหมายเหตุคิว/ })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("button", { name: /^บันทึกหมายเหตุคิว/ }),
+  ).toHaveCount(0);
+  expect(booking.notes).toBe("รับกล้องก่อนเที่ยง\nฝากเตรียมแบตเตอรี่");
+  await page.reload();
+  await expect(notes.first()).toHaveValue(booking.notes);
+  await notes.first().fill("");
+  await page
+    .getByRole("button", { name: /^บันทึกหมายเหตุคิว/ })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("button", { name: /^บันทึกหมายเหตุคิว/ }),
+  ).toHaveCount(0);
+  await expect(notes.last()).toHaveValue("");
+  expect(booking.notes).toBe("");
+  // A new server version must not silently replace a typed draft.
+  await notes.first().fill("ร่างที่ยังไม่บันทึก");
+  booking.notes = "หมายเหตุจากแอดมินอีกคน";
+  booking.version += 1;
+  await page
+    .getByRole("button", { name: /^บันทึกหมายเหตุคิว/ })
+    .first()
+    .click();
+  await expect(page.getByRole("alert")).toContainText(
+    "มีแอดมินแก้ไขคิวนี้แล้ว",
+  );
+  await expect(notes.first()).toHaveValue("ร่างที่ยังไม่บันทึก");
+  expect(booking.notes).toBe("หมายเหตุจากแอดมินอีกคน");
+  await page
+    .getByRole("alert")
+    .getByRole("button", { name: "โหลดตารางล่าสุด" })
+    .click();
+  await page
+    .getByRole("button", { name: /^ยกเลิกการแก้หมายเหตุคิว/ })
+    .first()
+    .click();
+  await expect(notes.first()).toHaveValue("หมายเหตุจากแอดมินอีกคน");
+  await page
+    .locator(".queue-records")
+    .getByRole("link", { name: /ดูคิว.*ในปฏิทิน/ })
+    .first()
+    .click();
+  await page.locator(".camera-rental").first().click();
+  await expect(
+    page.getByRole("dialog").getByLabel("หมายเหตุ", { exact: false }),
+  ).toHaveValue("หมายเหตุจากแอดมินอีกคน");
 });

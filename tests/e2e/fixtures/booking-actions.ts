@@ -25,3 +25,15 @@ export async function changeStatus(
   });
   return response.json();
 }
+
+export async function saveBookingNotes(
+  id: string,
+  version: number,
+  notes = "",
+): Promise<ActionResult> {
+  const response = await fetch("/test-booking-notes", {
+    method: "POST",
+    body: JSON.stringify({ id, version, notes }),
+  });
+  return response.json();
+}

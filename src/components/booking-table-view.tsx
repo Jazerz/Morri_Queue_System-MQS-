@@ -15,6 +15,7 @@ import {
   type BookingInput,
   type Catalog,
   type Status,
+  type ActionResult,
 } from "@/lib/types";
 import {
   bookingTableColumns,
@@ -38,6 +39,7 @@ export function BookingTableView({
   onOpen,
   onSaved,
   onStatusChange,
+  onNotesSave,
   onRefresh,
   onNavigate,
   calendarHref,
@@ -55,6 +57,11 @@ export function BookingTableView({
   onOpen: (id: string) => void;
   onSaved: (input: BookingInput) => void;
   onStatusChange: (booking: Booking, status: Status) => Promise<void>;
+  onNotesSave: (
+    booking: Booking,
+    notes: string,
+    version: number,
+  ) => Promise<ActionResult>;
   onRefresh: () => void;
   onNavigate: (direction: "prev" | "next") => void;
   calendarHref: string;
@@ -62,6 +69,28 @@ export function BookingTableView({
 }) {
   const [adding, setAdding] = useState(false);
   const [changingStatus, setChangingStatus] = useState<string | null>(null);
+  const [savingNotes, setSavingNotes] = useState<string | null>(null);
+  const [noteDrafts, setNoteDrafts] = useState<
+    Record<string, { notes: string; version: number }>
+  >({});
+  function discardNoteDraft(id: string) {
+    setNoteDrafts((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
+  async function saveNotes(booking: Booking) {
+    const draft = noteDrafts[booking.id];
+    if (!draft || savingNotes !== null || changingStatus !== null) return;
+    setSavingNotes(booking.id);
+    try {
+      const result = await onNotesSave(booking, draft.notes, draft.version);
+      if (result.ok) discardNoteDraft(booking.id);
+    } finally {
+      setSavingNotes(null);
+    }
+  }
   const id = useId();
   const rows = bookingTableRows(bookings, model, unit);
   const allRows = bookingTableRows(bookings, "", unit);
@@ -198,7 +227,12 @@ export function BookingTableView({
           role="region"
           aria-label="ตารางคิว เลื่อนได้ทั้งแนวตั้งและแนวนอน"
           tabIndex={0}
-          aria-busy={loading || opening || changingStatus !== null}
+          aria-busy={
+            loading ||
+            opening ||
+            changingStatus !== null ||
+            savingNotes !== null
+          }
         >
           <table className="queue-table">
             <caption className="sr-only">
@@ -315,7 +349,12 @@ export function BookingTableView({
                         aria-label={`สถานะคิว MQS-${booking.reference} ${camera.unit_code}`}
                         title="เปลี่ยนสถานะกล้องทุกตัวในคิวนี้"
                         value={booking.status}
-                        disabled={loading || opening || changingStatus !== null}
+                        disabled={
+                          loading ||
+                          opening ||
+                          changingStatus !== null ||
+                          savingNotes !== null
+                        }
                         onChange={async (event) => {
                           const nextStatus = event.target.value as Status;
                           if (
@@ -341,7 +380,69 @@ export function BookingTableView({
                         <small role="status">กำลังบันทึก…</small>
                       )}
                     </td>
-                    <td className="queue-notes">{booking.notes || "—"}</td>
+                    <td className="queue-notes">
+                      <textarea
+                        aria-label={`หมายเหตุคิว MQS-${booking.reference} ${camera.unit_code} (ไม่บังคับ)`}
+                        placeholder="พิมพ์หมายเหตุ (ไม่บังคับ)"
+                        rows={3}
+                        maxLength={4000}
+                        value={noteDrafts[booking.id]?.notes ?? booking.notes}
+                        disabled={
+                          loading ||
+                          opening ||
+                          changingStatus !== null ||
+                          savingNotes !== null
+                        }
+                        onChange={(event) => {
+                          const notes = event.target.value;
+                          if (notes === booking.notes) {
+                            discardNoteDraft(booking.id);
+                            return;
+                          }
+                          setNoteDrafts((current) => ({
+                            ...current,
+                            [booking.id]: {
+                              notes,
+                              version:
+                                current[booking.id] &&
+                                current[booking.id].notes !== booking.notes
+                                  ? current[booking.id].version
+                                  : booking.version,
+                            },
+                          }));
+                        }}
+                      />
+                      {noteDrafts[booking.id] &&
+                        noteDrafts[booking.id].notes !== booking.notes && (
+                          <div className="queue-notes-actions">
+                            <button
+                              type="button"
+                              className="button small primary"
+                              disabled={
+                                savingNotes !== null ||
+                                changingStatus !== null ||
+                                loading ||
+                                opening
+                              }
+                              onClick={() => void saveNotes(booking)}
+                              aria-label={`บันทึกหมายเหตุคิว MQS-${booking.reference} ${camera.unit_code}`}
+                            >
+                              {savingNotes === booking.id
+                                ? "กำลังบันทึก…"
+                                : "บันทึก"}
+                            </button>
+                            <button
+                              type="button"
+                              className="button small secondary"
+                              disabled={savingNotes !== null}
+                              onClick={() => discardNoteDraft(booking.id)}
+                              aria-label={`ยกเลิกการแก้หมายเหตุคิว MQS-${booking.reference} ${camera.unit_code}`}
+                            >
+                              ยกเลิก
+                            </button>
+                          </div>
+                        )}
+                    </td>
                   </tr>
                 ))
               ) : (
@@ -360,7 +461,8 @@ export function BookingTableView({
         <p className="queue-table-hint">
           เลื่อนตารางขึ้นลงหรือซ้ายขวาเพื่อดูข้อมูลครบทุกคอลัมน์ •
           คิวที่มีหลายกล้องแสดงหนึ่งแถวต่อกล้อง •
-          เปลี่ยนสถานะแล้วมีผลกับกล้องทุกตัวในคิวเดียวกัน
+          สถานะและหมายเหตุใช้ร่วมกันในคิวเดียวกัน • หมายเหตุเว้นว่างได้
+          พิมพ์แล้วกดบันทึก
         </p>
       </div>
     </section>
