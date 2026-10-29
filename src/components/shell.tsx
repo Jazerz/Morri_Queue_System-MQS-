@@ -12,12 +12,14 @@ import {
   Sparkles,
   ArrowUpRight,
   ShieldCheck,
+  Table2,
 } from "lucide-react";
 import { signOut } from "@/app/actions";
 const navigation = [
   { href: "/", label: "ปฏิทินคิว", icon: CalendarDays },
   { href: "/inventory", label: "กล้องและอุปกรณ์", icon: Camera },
   { href: "/dashboard", label: "ภาพรวมการเช่า", icon: ChartNoAxesCombined },
+  { href: "/bookings", label: "ตารางคิว", icon: Table2 },
   { href: "/export", label: "ส่งออกข้อมูล", icon: Download },
   { href: "/settings", label: "ตั้งค่าการจัดส่ง", icon: SlidersHorizontal },
 ];

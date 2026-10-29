@@ -6,20 +6,44 @@ import { DashboardView } from "@/components/dashboard-view";
 import { ExportView } from "@/components/export-view";
 import { AdminsView } from "@/components/admins-view";
 import { demoCatalog, demoBookings } from "@/lib/demo";
+import { validDate } from "@/lib/dates";
 export const dynamic = "force-dynamic";
 export default async function DemoPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ path?: string[] }>;
+  searchParams: Promise<{ date?: string }>;
 }) {
   if (process.env.MQS_DEMO_MODE !== "true") notFound();
   const { path } = await params;
   const route = path?.join("/") ?? "";
+  const { date } = await searchParams;
+  const initialDate = date && validDate(date) ? date : undefined;
   const bookings = demoBookings();
   let content;
   switch (route) {
     case "":
-      content = <CalendarView catalog={demoCatalog} demoBookings={bookings} />;
+      content = (
+        <CalendarView
+          key={`calendar-${initialDate}`}
+          catalog={demoCatalog}
+          demoBookings={bookings}
+          initialDate={initialDate}
+        />
+      );
+      break;
+    case "bookings":
+      content = (
+        <CalendarView
+          key={`table-${initialDate}`}
+          catalog={demoCatalog}
+          demoBookings={bookings}
+          presentation="table"
+          initialDate={initialDate}
+          calendarHref="/demo"
+        />
+      );
       break;
     case "inventory":
       content = <CatalogView catalog={demoCatalog} demo />;

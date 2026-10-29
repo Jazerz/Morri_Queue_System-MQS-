@@ -25,7 +25,7 @@ test.beforeAll(async () => {
     write: false,
     format: "iife",
     jsx: "automatic",
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
     alias: {
       "@/app/actions": path.resolve("tests/e2e/fixtures/booking-actions.ts"),
     },
@@ -40,7 +40,7 @@ test.beforeAll(async () => {
 async function openIsolatedWorkspace(page: Page) {
   const bookings: Booking[] = [];
   let rejectSave = false;
-  await page.route("**/test-workspace", (route) =>
+  await page.route(/\/test-(workspace|table)(\?.*)?$/, (route) =>
     route.fulfill({
       contentType: "text/html",
       body: '<html lang="th"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/test-styles.css"></head><body><div id="root"></div><script src="/test-workspace.js"></script></body></html>',
@@ -127,8 +127,10 @@ async function openIsolatedWorkspace(page: Page) {
     else bookings.push(booking);
     await route.fulfill({ json: { ok: true, id } });
   });
-  await page.goto("/test-workspace");
-  await expect(page.locator(".fc")).toBeVisible();
+  await page.goto("/test-table");
+  await expect(
+    page.getByRole("heading", { name: "ตารางคิวเช่ากล้อง" }),
+  ).toBeVisible();
   return {
     bookings,
     rejectSave: (value: boolean) => {
@@ -137,12 +139,22 @@ async function openIsolatedWorkspace(page: Page) {
   };
 }
 
-test("sidebar has seven columns, model tabs, scrolling, editing and shared navigation", async ({
+test("left menu opens the table after dashboard with model tabs, scrolling and calendar links", async ({
   page,
 }, testInfo) => {
   await page.goto("/demo");
-  await page.getByRole("button", { name: "ตารางคิว", exact: true }).click();
-  const sidebar = page.getByRole("dialog", { name: "ตารางคิวเช่ากล้อง" });
+  const links = await page.locator(".sidebar nav .nav-link").allTextContents();
+  expect(links.indexOf("ตารางคิว")).toBe(links.indexOf("ภาพรวมการเช่า") + 1);
+  await expect(page.locator(".queue-sidebar-toggle")).toHaveCount(0);
+  await page.getByRole("link", { name: "ตารางคิว", exact: true }).click();
+  await expect(page).toHaveURL(/\/demo\/bookings$/);
+  await expect(
+    page.getByRole("link", { name: "ตารางคิว", exact: true }),
+  ).toHaveClass(/active/);
+  const sidebar = page.getByRole("region", {
+    name: "ตารางคิวเช่ากล้อง",
+    exact: true,
+  });
   await expect(sidebar).toBeVisible();
   await expect(sidebar.locator(".queue-records th")).toHaveCount(7);
   await expect(sidebar.locator(".queue-records tbody tr")).toHaveCount(7);
@@ -172,17 +184,18 @@ test("sidebar has seven columns, model tabs, scrolling, editing and shared navig
     await sidebar.locator(".queue-records").evaluate((el) => el.scrollLeft),
   ).toBeGreaterThan(0);
   await sidebar.screenshot({
-    path: `test-results/queue-sidebar-${testInfo.project.name}.png`,
+    path: `test-results/queue-table-${testInfo.project.name}.png`,
   });
   await sidebar.getByRole("button", { name: "ช่วงถัดไปในตาราง" }).click();
   await expect(sidebar.locator(".queue-records")).toContainText("ยังไม่มีคิว");
   await sidebar.getByRole("button", { name: "ช่วงก่อนหน้าในตาราง" }).click();
   await expect(sidebar.locator(".queue-records tbody tr")).toHaveCount(7);
   await sidebar
-    .getByRole("button", { name: /ดูคิว.*ในปฏิทิน/ })
+    .getByRole("link", { name: /ดูคิว.*ในปฏิทิน/ })
     .first()
     .click();
   await expect(sidebar).not.toBeVisible();
+  await expect(page).toHaveURL(/\/demo\?date=\d{4}-\d{2}-\d{2}$/);
   await expect(page.locator(".fc-dayGridMonth-view")).toBeVisible();
   expect(
     await page.evaluate(
@@ -197,8 +210,10 @@ test("table and calendar create and edit the same queues, including another mont
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const state = await openIsolatedWorkspace(page);
-  await page.getByRole("button", { name: "ตารางคิว", exact: true }).click();
-  const sidebar = page.getByRole("dialog", { name: "ตารางคิวเช่ากล้อง" });
+  const sidebar = page.getByRole("region", {
+    name: "ตารางคิวเช่ากล้อง",
+    exact: true,
+  });
   await sidebar.getByRole("tab", { name: /Canon PowerShot/ }).click();
   await sidebar
     .getByRole("button", { name: "เพิ่มคิวในตาราง", exact: true })
@@ -241,16 +256,14 @@ test("table and calendar create and edit the same queues, including another mont
       (element) => element.scrollWidth <= element.clientWidth,
     ),
   ).toBe(true);
-  await expect(
-    sidebar.getByRole("button", { name: "ปิดตารางคิว" }),
-  ).toBeInViewport();
-  await expect(
-    page.locator('.camera-rental[data-start="2030-01-10"]'),
-  ).toHaveCount(1);
   await sidebar.screenshot({
     path: `test-results/queue-saved-${testInfo.project.name}.png`,
   });
-  await sidebar.getByRole("button", { name: "ปิดตารางคิว" }).click();
+  await sidebar.getByRole("link", { name: /ดูคิว.*ในปฏิทิน/ }).click();
+  await expect(page).toHaveURL(/test-workspace\?date=2030-01-10$/);
+  await expect(
+    page.locator('.camera-rental[data-start="2030-01-10"]'),
+  ).toHaveCount(1);
   await page.getByRole("button", { name: "เพิ่มคิวใหม่", exact: true }).click();
   const modal = page.getByRole("dialog", { name: "เพิ่มคิวเช่ากล้อง" });
   await modal
@@ -266,7 +279,7 @@ test("table and calendar create and edit the same queues, including another mont
     .check();
   await modal.getByRole("button", { name: "บันทึกคิว", exact: true }).click();
   await expect(modal).not.toBeVisible();
-  await page.getByRole("button", { name: "ตารางคิว", exact: true }).click();
+  await page.goto("/test-table?date=2030-01-20");
   await expect(sidebar.locator(".queue-records")).toContainText(
     "ลูกค้าจากปฏิทิน",
   );
@@ -282,11 +295,11 @@ test("table and calendar create and edit the same queues, including another mont
     "แก้ไขจากตาราง",
   );
   await expect(sidebar.locator(".queue-records")).toContainText("ส่งมอบแล้ว");
+  await sidebar.getByRole("link", { name: /ดูคิว.*ในปฏิทิน/ }).click();
   await expect(page.locator(".fc-daygrid-event.event-dispatched")).toHaveCount(
     1,
   );
-  await sidebar.getByRole("button", { name: "ปิดตารางคิว" }).click();
-  await page.locator(".camera-rental").click();
+  await page.locator(".event-dispatched .camera-rental").click();
   await expect(
     page
       .getByRole("dialog", { name: /แก้ไขคิว MQS/ })

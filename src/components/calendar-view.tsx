@@ -27,7 +27,7 @@ import {
 } from "@/lib/dates";
 import { AddButton, Notice, PageHeading, StatusBadge } from "./ui";
 import { BookingForm } from "./booking-form";
-import { BookingSidebar } from "./booking-sidebar";
+import { BookingTableView } from "./booking-table-view";
 import { PreparationDashboard } from "./preparation-dashboard";
 import { cameraColors } from "@/lib/calendar-colors";
 import { occupiedInterval } from "@/lib/booking-availability";
@@ -35,13 +35,19 @@ import { cameraWeekRows, type CameraPeriod } from "@/lib/calendar-layout";
 export function CalendarView({
   catalog,
   demoBookings,
+  presentation = "calendar",
+  initialDate,
+  calendarHref = "/",
 }: {
   catalog: Catalog;
   demoBookings?: Booking[];
+  presentation?: "calendar" | "table";
+  initialDate?: string;
+  calendarHref?: string;
 }) {
   const calendar = useRef<FullCalendar>(null),
     clock = useRef(todayBangkok());
-  const [range, setRange] = useState(() => monthRange()),
+  const [range, setRange] = useState(() => monthRange(initialDate)),
     [bookings, setBookings] = useState<Booking[]>(demoBookings ?? []),
     [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(!demoBookings),
@@ -61,8 +67,10 @@ export function CalendarView({
   useEffect(() => {
     const check = () => {
       const today = todayBangkok();
-      if (monthChanged(clock.current, today))
-        calendar.current?.getApi().gotoDate(today);
+      if (monthChanged(clock.current, today)) {
+        if (presentation === "table") setRange(monthRange(today));
+        else calendar.current?.getApi().gotoDate(today);
+      }
       clock.current = today;
       if (document.visibilityState === "visible") setReload((n) => n + 1);
     };
@@ -74,7 +82,7 @@ export function CalendarView({
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", check);
     };
-  }, []);
+  }, [presentation]);
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -245,7 +253,8 @@ export function CalendarView({
     setSuccess("บันทึกคิวเรียบร้อยแล้ว");
     setReload((n) => n + 1);
     // A queue added outside the current month must become visible in both views.
-    calendar.current?.getApi().gotoDate(input.start_date);
+    if (presentation === "table") setRange(monthRange(input.start_date));
+    else calendar.current?.getApi().gotoDate(input.start_date);
     if (
       model &&
       !input.cameras.some((c) =>
@@ -274,81 +283,95 @@ export function CalendarView({
   return (
     <>
       <PageHeading
-        eyebrow="YOUR RENTAL WORKSPACE"
-        title="ปฏิทินคิวเช่ากล้อง"
-        description="ทุกคิวอยู่ตรงนี้ วางแผนการเช่าได้อย่างสบายใจ"
+        eyebrow={
+          presentation === "table" ? "RENTAL QUEUE" : "YOUR RENTAL WORKSPACE"
+        }
+        title={
+          presentation === "table" ? "ตารางคิวเช่ากล้อง" : "ปฏิทินคิวเช่ากล้อง"
+        }
+        description={
+          presentation === "table"
+            ? "ใช้ข้อมูลเดียวกับปฏิทิน • คลิกชื่อกล้องเพื่อแก้ไขทั้งคิว"
+            : "ทุกคิวอยู่ตรงนี้ วางแผนการเช่าได้อย่างสบายใจ"
+        }
       >
-        <AddButton
-          onClick={() => {
-            setSuccess("");
-            setEditor({});
-          }}
-        />
+        {presentation === "calendar" && (
+          <AddButton
+            onClick={() => {
+              setSuccess("");
+              setEditor({});
+            }}
+          />
+        )}
       </PageHeading>
-      <PreparationDashboard
-        reloadKey={reload}
-        demo={!!demoBookings}
-        onOpen={(id) => void openBooking(id)}
-        onChanged={() => setReload((n) => n + 1)}
-      />
-      <div className="stat-grid">
-        <div className="stat-card">
-          <span className="stat-icon pink">
-            <CalendarDays size={21} />
-          </span>
-          <div>
-            <small>คิวเช่าวันนี้</small>
-            <strong>
-              {isTodayLoaded ? todayBookings.length : "—"}
-              <em>คิว</em>
-            </strong>
+      {presentation === "calendar" && (
+        <>
+          <PreparationDashboard
+            reloadKey={reload}
+            demo={!!demoBookings}
+            onOpen={(id) => void openBooking(id)}
+            onChanged={() => setReload((n) => n + 1)}
+          />
+          <div className="stat-grid">
+            <div className="stat-card">
+              <span className="stat-icon pink">
+                <CalendarDays size={21} />
+              </span>
+              <div>
+                <small>คิวเช่าวันนี้</small>
+                <strong>
+                  {isTodayLoaded ? todayBookings.length : "—"}
+                  <em>คิว</em>
+                </strong>
+              </div>
+              <span className="stat-foot">{thaiDate(today)}</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-icon mint">
+                <Camera size={21} />
+              </span>
+              <div>
+                <small>กล้องพร้อมเช่าวันนี้</small>
+                <strong>
+                  {isTodayLoaded
+                    ? catalog.units.filter(
+                        (u) =>
+                          u.active &&
+                          catalog.models.some(
+                            (m) => m.id === u.model_id && m.active,
+                          ) &&
+                          !blockedIds.has(u.id),
+                      ).length
+                    : "—"}
+                  <em>ตัว</em>
+                </strong>
+              </div>
+              <span className="stat-foot">รวมวันเผื่อจัดส่ง</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-icon lavender">
+                <PackageCheck size={21} />
+              </span>
+              <div>
+                <small>คิวในช่วงที่แสดง</small>
+                <strong>
+                  {
+                    filtered.filter((b) =>
+                      b.booking_cameras.some(
+                        (c) =>
+                          (!model || c.model_id === model) &&
+                          (!unit || c.unit_id === unit),
+                      ),
+                    ).length
+                  }
+                  <em>คิว</em>
+                </strong>
+              </div>
+              <span className="stat-foot">ตามตัวกรอง</span>
+            </div>
           </div>
-          <span className="stat-foot">{thaiDate(today)}</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-icon mint">
-            <Camera size={21} />
-          </span>
-          <div>
-            <small>กล้องพร้อมเช่าวันนี้</small>
-            <strong>
-              {isTodayLoaded
-                ? catalog.units.filter(
-                    (u) =>
-                      u.active &&
-                      catalog.models.some(
-                        (m) => m.id === u.model_id && m.active,
-                      ) &&
-                      !blockedIds.has(u.id),
-                  ).length
-                : "—"}
-              <em>ตัว</em>
-            </strong>
-          </div>
-          <span className="stat-foot">รวมวันเผื่อจัดส่ง</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-icon lavender">
-            <PackageCheck size={21} />
-          </span>
-          <div>
-            <small>คิวในช่วงที่แสดง</small>
-            <strong>
-              {
-                filtered.filter((b) =>
-                  b.booking_cameras.some(
-                    (c) =>
-                      (!model || c.model_id === model) &&
-                      (!unit || c.unit_id === unit),
-                  ),
-                ).length
-              }
-              <em>คิว</em>
-            </strong>
-          </div>
-          <span className="stat-foot">ตามตัวกรอง</span>
-        </div>
-      </div>
+        </>
+      )}
       {success && <Notice kind="success">{success}</Notice>}
       {error && (
         <Notice kind="error">
@@ -361,50 +384,54 @@ export function CalendarView({
           </button>
         </Notice>
       )}
-      <section className="panel calendar-panel">
-        <div className="calendar-toolbar">
-          <div className="calendar-navigation">
-            <h2>{title || thaiDate(monthRange().start, true)}</h2>
-            <div className="button-row">
-              <button
-                className="icon-button bordered"
-                aria-label="ก่อนหน้า"
-                onClick={() => calendar.current?.getApi().prev()}
-              >
-                <ChevronLeft size={18} />
-              </button>
-              <button
-                className="icon-button bordered"
-                aria-label="ถัดไป"
-                onClick={() => calendar.current?.getApi().next()}
-              >
-                <ChevronRight size={18} />
-              </button>
-              <button
-                className="button small secondary"
-                onClick={() =>
-                  calendar.current?.getApi().gotoDate(todayBangkok())
-                }
-              >
-                วันนี้
-              </button>
+      <section
+        className={`panel calendar-panel${presentation === "table" ? " queue-page-panel" : ""}`}
+      >
+        {presentation === "calendar" && (
+          <div className="calendar-toolbar">
+            <div className="calendar-navigation">
+              <h2>{title || thaiDate(monthRange().start, true)}</h2>
+              <div className="button-row">
+                <button
+                  className="icon-button bordered"
+                  aria-label="ก่อนหน้า"
+                  onClick={() => calendar.current?.getApi().prev()}
+                >
+                  <ChevronLeft size={18} />
+                </button>
+                <button
+                  className="icon-button bordered"
+                  aria-label="ถัดไป"
+                  onClick={() => calendar.current?.getApi().next()}
+                >
+                  <ChevronRight size={18} />
+                </button>
+                <button
+                  className="button small secondary"
+                  onClick={() =>
+                    calendar.current?.getApi().gotoDate(todayBangkok())
+                  }
+                >
+                  วันนี้
+                </button>
+              </div>
+            </div>
+            <div className="segmented" aria-label="มุมมองปฏิทิน">
+              {[
+                ["dayGridMonth", "เดือน"],
+                ["dayGridWeek", "สัปดาห์"],
+              ].map(([v, label]) => (
+                <button
+                  key={v}
+                  className={view === v ? "selected" : ""}
+                  onClick={() => calendar.current?.getApi().changeView(v)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
-          <div className="segmented" aria-label="มุมมองปฏิทิน">
-            {[
-              ["dayGridMonth", "เดือน"],
-              ["dayGridWeek", "สัปดาห์"],
-            ].map(([v, label]) => (
-              <button
-                key={v}
-                className={view === v ? "selected" : ""}
-                onClick={() => calendar.current?.getApi().changeView(v)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
+        )}
         <div className="filter-row">
           <label className="sr-only" htmlFor="model-filter">
             กรองรุ่นกล้อง
@@ -471,199 +498,212 @@ export function CalendarView({
             <RefreshCw size={17} />
           </button>
         </div>
-        <div className="calendar-surface" aria-busy={loading || opening}>
-          <FullCalendar
-            key="grid-calendar"
-            ref={calendar}
-            plugins={[dayGridPlugin, interactionPlugin]}
-            locale={thLocale}
-            initialView="dayGridMonth"
-            initialDate={today}
-            now={() => todayBangkok()}
-            headerToolbar={false}
-            height="auto"
-            fixedWeekCount={false}
-            firstDay={1}
-            // A per-day cap can hide the start of a multi-day rental while
-            // showing its continuation, making the rental look shifted.
-            dayMaxEvents={false}
-            dayMaxEventRows={false}
-            eventOrder="blockedStart,rentalStart,unitCode,bookingId,id"
-            eventOrderStrict
-            events={events}
-            datesSet={datesSet}
-            eventClick={(info) =>
-              void openBooking(info.event.extendedProps.bookingId)
-            }
-            eventContent={(info) => {
-              const props = info.event.extendedProps;
-              const periods = props.periods as CameraPeriod[];
-              return (
-                <div
-                  className="camera-lane-parts"
-                  style={{
-                    gridTemplateColumns: `repeat(${props.laneDays}, minmax(0, 1fr))`,
-                  }}
-                >
-                  {periods.map((period) => {
-                    const rental = period.phase === "rent";
-                    const label = rental
-                      ? "วันเช่า"
-                      : period.phase === "before"
-                        ? "เผื่อส่ง"
-                        : "เผื่อคืน";
-                    return (
-                      <div
-                        key={period.phase}
-                        className={`camera-period event-camera ${rental ? "camera-rental" : "event-buffer"}`}
-                        data-phase={period.phase}
-                        data-start={period.start}
-                        data-end={period.end}
-                        data-unit-id={props.unitId}
-                        title={`${label} · ${info.event.title} · ${thaiDate(period.start)}–${thaiDate(period.end)}`}
-                        style={{
-                          gridColumn: `${rentalDays(props.laneStart, period.start)} / span ${period.days}`,
-                          backgroundColor: rental
-                            ? props.colors.rental
-                            : props.colors.buffer,
-                          borderColor: props.colors.accent,
-                          color: props.colors.text,
-                        }}
-                      >
-                        {rental ? (
-                          <div className="event-lines">
-                            <strong>{props.modelName}</strong>
-                            <span>{props.detail}</span>
-                            <small>{props.statusLabel}</small>
-                          </div>
-                        ) : (
-                          <span className="fc-event-title">
-                            {label} · {props.modelName} {props.detail}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            }}
-            dateClick={(info) => setEditor({ date: info.dateStr })}
-            eventDidMount={(info) => {
-              info.el.dataset.unitId = info.event.extendedProps.unitId;
-              info.el.dataset.cameraId = info.event.extendedProps.cameraId;
-              info.el.dataset.blockedStart =
-                info.event.extendedProps.blockedStart;
-              info.el.setAttribute("title", info.event.title);
-              info.el.setAttribute("aria-label", info.event.title);
-              info.el.setAttribute("tabindex", "0");
-              info.el.setAttribute("role", "button");
-              info.el.addEventListener("keydown", (e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  void openBooking(info.event.extendedProps.bookingId);
+        {presentation === "calendar" ? (
+          <>
+            <div className="calendar-surface" aria-busy={loading || opening}>
+              <FullCalendar
+                key="grid-calendar"
+                ref={calendar}
+                plugins={[dayGridPlugin, interactionPlugin]}
+                locale={thLocale}
+                initialView="dayGridMonth"
+                initialDate={initialDate ?? today}
+                now={() => todayBangkok()}
+                headerToolbar={false}
+                height="auto"
+                fixedWeekCount={false}
+                firstDay={1}
+                // A per-day cap can hide the start of a multi-day rental while
+                // showing its continuation, making the rental look shifted.
+                dayMaxEvents={false}
+                dayMaxEventRows={false}
+                eventOrder="blockedStart,rentalStart,unitCode,bookingId,id"
+                eventOrderStrict
+                events={events}
+                datesSet={datesSet}
+                eventClick={(info) =>
+                  void openBooking(info.event.extendedProps.bookingId)
                 }
-              });
-            }}
-          />
-        </div>
-        <div className="calendar-legend">
-          <span>
-            <i className="calendar-swatch rental-swatch" />
-            สีประจำกล้อง · วันเช่า
-          </span>
-          <span>
-            <i className="calendar-swatch buffer-swatch" />
-            สีอ่อนลายเฉียง · วันเผื่อส่ง–คืน
-          </span>
-          <small>
-            {loading
-              ? "กำลังโหลดคิว…"
-              : "คลิกวันที่เพื่อเพิ่มคิว · คลิกชื่อกล้องเพื่อแก้ไข"}
-          </small>
-        </div>
-        <div className="camera-color-key" aria-label="สีประจำกล้อง">
-          {visibleCameras.map((c) => (
-            <span key={c.unit_id}>
-              <i
-                className="calendar-swatch"
-                style={{
-                  backgroundColor: unitColors.get(c.unit_id)?.rental,
-                  borderColor: unitColors.get(c.unit_id)?.accent,
+                eventContent={(info) => {
+                  const props = info.event.extendedProps;
+                  const periods = props.periods as CameraPeriod[];
+                  return (
+                    <div
+                      className="camera-lane-parts"
+                      style={{
+                        gridTemplateColumns: `repeat(${props.laneDays}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {periods.map((period) => {
+                        const rental = period.phase === "rent";
+                        const label = rental
+                          ? "วันเช่า"
+                          : period.phase === "before"
+                            ? "เผื่อส่ง"
+                            : "เผื่อคืน";
+                        return (
+                          <div
+                            key={period.phase}
+                            className={`camera-period event-camera ${rental ? "camera-rental" : "event-buffer"}`}
+                            data-phase={period.phase}
+                            data-start={period.start}
+                            data-end={period.end}
+                            data-unit-id={props.unitId}
+                            title={`${label} · ${info.event.title} · ${thaiDate(period.start)}–${thaiDate(period.end)}`}
+                            style={{
+                              gridColumn: `${rentalDays(props.laneStart, period.start)} / span ${period.days}`,
+                              backgroundColor: rental
+                                ? props.colors.rental
+                                : props.colors.buffer,
+                              borderColor: props.colors.accent,
+                              color: props.colors.text,
+                            }}
+                          >
+                            {rental ? (
+                              <div className="event-lines">
+                                <strong>{props.modelName}</strong>
+                                <span>{props.detail}</span>
+                                <small>{props.statusLabel}</small>
+                              </div>
+                            ) : (
+                              <span className="fc-event-title">
+                                {label} · {props.modelName} {props.detail}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                }}
+                dateClick={(info) => setEditor({ date: info.dateStr })}
+                eventDidMount={(info) => {
+                  info.el.dataset.unitId = info.event.extendedProps.unitId;
+                  info.el.dataset.cameraId = info.event.extendedProps.cameraId;
+                  info.el.dataset.blockedStart =
+                    info.event.extendedProps.blockedStart;
+                  info.el.setAttribute("title", info.event.title);
+                  info.el.setAttribute("aria-label", info.event.title);
+                  info.el.setAttribute("tabindex", "0");
+                  info.el.setAttribute("role", "button");
+                  info.el.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      void openBooking(info.event.extendedProps.bookingId);
+                    }
+                  });
                 }}
               />
-              {c.model_name} · {c.unit_number} {c.color} ({c.unit_code})
-            </span>
-          ))}
-        </div>
-      </section>
-      <section className="upcoming">
-        <div className="section-heading">
-          <h2>คิวที่กำลังจะมาถึง</h2>
-          <span>ในช่วงปฏิทินที่แสดง</span>
-        </div>
-        {upcoming.length ? (
-          <div className="upcoming-grid">
-            {upcoming.map((b) => (
-              <button
-                key={b.id}
-                className="upcoming-card"
-                onClick={() => void openBooking(b.id)}
-              >
-                <div className="upcoming-top">
-                  <span className="date-tile">
-                    <b>{Number(b.start_date.slice(8))}</b>
-                    <small>
-                      {new Intl.DateTimeFormat("th-TH", {
-                        month: "short",
-                        timeZone: "UTC",
-                      }).format(new Date(b.start_date))}
-                    </small>
-                  </span>
-                  <StatusBadge status={b.status} />
-                </div>
-                <strong>
-                  {b.booking_cameras[0]?.model_name}
-                  {b.booking_cameras.length > 1
-                    ? ` +${b.booking_cameras.length - 1}`
-                    : ""}
-                </strong>
-                <p>{b.customer_name}</p>
-                <div className="upcoming-bottom">
-                  <span>
-                    {b.delivery_name} · {thaiDate(b.start_date)}–
-                    {thaiDate(b.end_date)}
-                  </span>
-                  <ArrowUpRight size={16} />
-                </div>
-              </button>
-            ))}
-          </div>
+            </div>
+            <div className="calendar-legend">
+              <span>
+                <i className="calendar-swatch rental-swatch" />
+                สีประจำกล้อง · วันเช่า
+              </span>
+              <span>
+                <i className="calendar-swatch buffer-swatch" />
+                สีอ่อนลายเฉียง · วันเผื่อส่ง–คืน
+              </span>
+              <small>
+                {loading
+                  ? "กำลังโหลดคิว…"
+                  : "คลิกวันที่เพื่อเพิ่มคิว · คลิกชื่อกล้องเพื่อแก้ไข"}
+              </small>
+            </div>
+            <div className="camera-color-key" aria-label="สีประจำกล้อง">
+              {visibleCameras.map((c) => (
+                <span key={c.unit_id}>
+                  <i
+                    className="calendar-swatch"
+                    style={{
+                      backgroundColor: unitColors.get(c.unit_id)?.rental,
+                      borderColor: unitColors.get(c.unit_id)?.accent,
+                    }}
+                  />
+                  {c.model_name} · {c.unit_number} {c.color} ({c.unit_code})
+                </span>
+              ))}
+            </div>
+          </>
         ) : (
-          <div className="quiet-empty">ยังไม่มีคิวที่กำลังจะมาถึงในช่วงนี้</div>
+          <BookingTableView
+            catalog={catalog}
+            bookings={filtered}
+            model={model}
+            unit={unit}
+            range={range}
+            loading={loading}
+            error={error}
+            opening={opening}
+            onModelChange={(id) => {
+              setModel(id);
+              setUnit("");
+            }}
+            onOpen={(id) => void openBooking(id)}
+            onSaved={bookingSaved}
+            onRefresh={() => setReload((n) => n + 1)}
+            onNavigate={(direction) => {
+              const date = new Date(`${range.start}T00:00:00Z`);
+              date.setUTCMonth(
+                date.getUTCMonth() + (direction === "next" ? 1 : -1),
+              );
+              setRange(monthRange(date.toISOString().slice(0, 10)));
+            }}
+            calendarHref={calendarHref}
+            demoBookings={demoBookings}
+          />
         )}
       </section>
-      <BookingSidebar
-        catalog={catalog}
-        bookings={filtered}
-        model={model}
-        unit={unit}
-        range={range}
-        loading={loading}
-        error={error}
-        opening={opening}
-        onModelChange={(id) => {
-          setModel(id);
-          setUnit("");
-        }}
-        onOpen={(id) => void openBooking(id)}
-        onSaved={bookingSaved}
-        onRefresh={() => setReload((n) => n + 1)}
-        onNavigate={(direction) => {
-          calendar.current?.getApi()[direction]();
-        }}
-        onShowCalendar={(date) => calendar.current?.getApi().gotoDate(date)}
-        demoBookings={demoBookings}
-      />
+      {presentation === "calendar" && (
+        <section className="upcoming">
+          <div className="section-heading">
+            <h2>คิวที่กำลังจะมาถึง</h2>
+            <span>ในช่วงปฏิทินที่แสดง</span>
+          </div>
+          {upcoming.length ? (
+            <div className="upcoming-grid">
+              {upcoming.map((b) => (
+                <button
+                  key={b.id}
+                  className="upcoming-card"
+                  onClick={() => void openBooking(b.id)}
+                >
+                  <div className="upcoming-top">
+                    <span className="date-tile">
+                      <b>{Number(b.start_date.slice(8))}</b>
+                      <small>
+                        {new Intl.DateTimeFormat("th-TH", {
+                          month: "short",
+                          timeZone: "UTC",
+                        }).format(new Date(b.start_date))}
+                      </small>
+                    </span>
+                    <StatusBadge status={b.status} />
+                  </div>
+                  <strong>
+                    {b.booking_cameras[0]?.model_name}
+                    {b.booking_cameras.length > 1
+                      ? ` +${b.booking_cameras.length - 1}`
+                      : ""}
+                  </strong>
+                  <p>{b.customer_name}</p>
+                  <div className="upcoming-bottom">
+                    <span>
+                      {b.delivery_name} · {thaiDate(b.start_date)}–
+                      {thaiDate(b.end_date)}
+                    </span>
+                    <ArrowUpRight size={16} />
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="quiet-empty">
+              ยังไม่มีคิวที่กำลังจะมาถึงในช่วงนี้
+            </div>
+          )}
+        </section>
+      )}
       {editor && (
         <BookingForm
           key={

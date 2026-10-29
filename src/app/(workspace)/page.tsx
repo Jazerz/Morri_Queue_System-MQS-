@@ -1,7 +1,20 @@
 import { requireAdmin } from "@/lib/auth";
 import { getCatalog } from "@/lib/data";
 import { CalendarView } from "@/components/calendar-view";
-export default async function CalendarPage() {
+import { validDate } from "@/lib/dates";
+export default async function CalendarPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string }>;
+}) {
   const { db } = await requireAdmin();
-  return <CalendarView catalog={await getCatalog(db)} />;
+  const { date } = await searchParams;
+  const initialDate = date && validDate(date) ? date : undefined;
+  return (
+    <CalendarView
+      key={initialDate}
+      catalog={await getCatalog(db)}
+      initialDate={initialDate}
+    />
+  );
 }
