@@ -9,12 +9,21 @@ import {
   Plus,
   RefreshCw,
 } from "lucide-react";
-import type { Booking, BookingInput, Catalog } from "@/lib/types";
-import { bookingTableColumns, bookingTableRows } from "@/lib/booking-table";
+import {
+  statuses,
+  type Booking,
+  type BookingInput,
+  type Catalog,
+  type Status,
+} from "@/lib/types";
+import {
+  bookingTableColumns,
+  bookingTableRows,
+  rentalDateRange,
+} from "@/lib/booking-table";
 import { thaiDate, todayBangkok } from "@/lib/dates";
 import { supportsAppointment } from "@/lib/preparation";
 import { BookingForm } from "./booking-form";
-import { StatusBadge } from "./ui";
 
 export function BookingTableView({
   catalog,
@@ -28,6 +37,7 @@ export function BookingTableView({
   onModelChange,
   onOpen,
   onSaved,
+  onStatusChange,
   onRefresh,
   onNavigate,
   calendarHref,
@@ -44,12 +54,14 @@ export function BookingTableView({
   onModelChange: (id: string) => void;
   onOpen: (id: string) => void;
   onSaved: (input: BookingInput) => void;
+  onStatusChange: (booking: Booking, status: Status) => Promise<void>;
   onRefresh: () => void;
   onNavigate: (direction: "prev" | "next") => void;
   calendarHref: string;
   demoBookings?: Booking[];
 }) {
   const [adding, setAdding] = useState(false);
+  const [changingStatus, setChangingStatus] = useState<string | null>(null);
   const id = useId();
   const rows = bookingTableRows(bookings, model, unit);
   const allRows = bookingTableRows(bookings, "", unit);
@@ -186,7 +198,7 @@ export function BookingTableView({
           role="region"
           aria-label="ตารางคิว เลื่อนได้ทั้งแนวตั้งและแนวนอน"
           tabIndex={0}
-          aria-busy={loading || opening}
+          aria-busy={loading || opening || changingStatus !== null}
         >
           <table className="queue-table">
             <caption className="sr-only">
@@ -204,13 +216,20 @@ export function BookingTableView({
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="queue-table-empty" role="status">
+                  <td
+                    colSpan={bookingTableColumns.length}
+                    className="queue-table-empty"
+                    role="status"
+                  >
                     กำลังโหลดคิว…
                   </td>
                 </tr>
               ) : error ? (
                 <tr>
-                  <td colSpan={7} className="queue-table-empty">
+                  <td
+                    colSpan={bookingTableColumns.length}
+                    className="queue-table-empty"
+                  >
                     โหลดคิวไม่สำเร็จ กรุณาลองอีกครั้ง
                   </td>
                 </tr>
@@ -242,9 +261,9 @@ export function BookingTableView({
                       {booking.address || "ยังไม่ระบุที่อยู่ / จุดนัดรับ"}
                     </td>
                     <td>
-                      <time dateTime={booking.start_date}>
-                        {thaiDate(booking.start_date, true)}
-                      </time>
+                      <span className="queue-rental-dates">
+                        {rentalDateRange(booking.start_date, booking.end_date)}
+                      </span>
                       <Link
                         className="text-button queue-calendar-link"
                         href={`${calendarHref}?date=${booking.start_date}`}
@@ -291,13 +310,46 @@ export function BookingTableView({
                       )}
                     </td>
                     <td>
-                      <StatusBadge status={booking.status} />
+                      <select
+                        className={`queue-status-select status-${booking.status}`}
+                        aria-label={`สถานะคิว MQS-${booking.reference} ${camera.unit_code}`}
+                        title="เปลี่ยนสถานะกล้องทุกตัวในคิวนี้"
+                        value={booking.status}
+                        disabled={loading || opening || changingStatus !== null}
+                        onChange={async (event) => {
+                          const nextStatus = event.target.value as Status;
+                          if (
+                            nextStatus === booking.status ||
+                            changingStatus !== null
+                          )
+                            return;
+                          setChangingStatus(booking.id);
+                          try {
+                            await onStatusChange(booking, nextStatus);
+                          } finally {
+                            setChangingStatus(null);
+                          }
+                        }}
+                      >
+                        {Object.entries(statuses).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                      {changingStatus === booking.id && (
+                        <small role="status">กำลังบันทึก…</small>
+                      )}
                     </td>
+                    <td className="queue-notes">{booking.notes || "—"}</td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={7} className="queue-table-empty">
+                  <td
+                    colSpan={bookingTableColumns.length}
+                    className="queue-table-empty"
+                  >
                     ยังไม่มีคิวตามช่วงวันและตัวกรองที่เลือก
                   </td>
                 </tr>
@@ -307,7 +359,8 @@ export function BookingTableView({
         </div>
         <p className="queue-table-hint">
           เลื่อนตารางขึ้นลงหรือซ้ายขวาเพื่อดูข้อมูลครบทุกคอลัมน์ •
-          คิวที่มีหลายกล้องแสดงหนึ่งแถวต่อกล้อง
+          คิวที่มีหลายกล้องแสดงหนึ่งแถวต่อกล้อง •
+          เปลี่ยนสถานะแล้วมีผลกับกล้องทุกตัวในคิวเดียวกัน
         </p>
       </div>
     </section>

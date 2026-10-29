@@ -2,9 +2,9 @@ import { test, expect, type Page } from "@playwright/test";
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { demoCatalog } from "../../src/lib/demo";
+import { demoBookings, demoCatalog } from "../../src/lib/demo";
 import { addDays, overlaps, thaiDate } from "../../src/lib/dates";
-import type { Booking, BookingInput } from "../../src/lib/types";
+import type { Booking, BookingInput, Status } from "../../src/lib/types";
 
 let harness: string;
 let styles: string;
@@ -40,6 +40,8 @@ test.beforeAll(async () => {
 async function openIsolatedWorkspace(page: Page) {
   const bookings: Booking[] = [];
   let rejectSave = false;
+  let rejectedStatus: "conflict" | "stale" | null = null;
+  const statusWrites: { id: string; version: number; status: Status }[] = [];
   await page.route(/\/test-(workspace|table)(\?.*)?$/, (route) =>
     route.fulfill({
       contentType: "text/html",
@@ -127,6 +129,40 @@ async function openIsolatedWorkspace(page: Page) {
     else bookings.push(booking);
     await route.fulfill({ json: { ok: true, id } });
   });
+  await page.route("**/test-booking-status", async (route) => {
+    const input = route.request().postDataJSON() as {
+      id: string;
+      version: number;
+      status: Status;
+    };
+    statusWrites.push(input);
+    if (rejectedStatus)
+      return route.fulfill({
+        json: {
+          ok: false,
+          code: rejectedStatus,
+          error:
+            rejectedStatus === "stale"
+              ? "มีแอดมินแก้ไขคิวนี้แล้ว กรุณาโหลดคิวล่าสุดก่อนแก้ไข"
+              : "กล้องมีคิวทับซ้อน กรุณาตรวจข้อมูลล่าสุด",
+        },
+      });
+    const booking = bookings.find((item) => item.id === input.id)!;
+    if (input.version !== booking.version)
+      return route.fulfill({
+        json: {
+          ok: false,
+          code: "stale",
+          error: "กรุณาโหลดคิวล่าสุดก่อนแก้ไข",
+        },
+      });
+    booking.status = input.status;
+    booking.version += 1;
+    booking.booking_cameras.forEach((camera) => {
+      camera.cancelled = input.status === "cancelled";
+    });
+    await route.fulfill({ json: { ok: true } });
+  });
   await page.goto("/test-table");
   await expect(
     page.getByRole("heading", { name: "ตารางคิวเช่ากล้อง" }),
@@ -135,6 +171,10 @@ async function openIsolatedWorkspace(page: Page) {
     bookings,
     rejectSave: (value: boolean) => {
       rejectSave = value;
+    },
+    statusWrites,
+    rejectStatus: (value: "conflict" | "stale" | null) => {
+      rejectedStatus = value;
     },
   };
 }
@@ -156,7 +196,26 @@ test("left menu opens the table after dashboard with model tabs, scrolling and c
     exact: true,
   });
   await expect(sidebar).toBeVisible();
-  await expect(sidebar.locator(".queue-records th")).toHaveCount(7);
+  await expect(sidebar.locator(".queue-records th")).toHaveText([
+    "รุ่นกล้อง",
+    "ชื่อลูกค้า",
+    "ที่อยู่",
+    "วันใช้กล้อง",
+    "วันคืนกล้อง",
+    "การจัดส่ง",
+    "สถานะ",
+    "หมายเหตุ",
+  ]);
+  await expect(sidebar.locator(".queue-records tbody tr")).toHaveCount(7);
+  const first = sidebar.locator(".queue-records tbody tr").first();
+  await expect(first.locator(".queue-rental-dates")).toHaveText(/^1 - 2 /);
+  await expect(first.locator(".queue-notes")).toContainText("ข้อมูลจำลอง");
+  await expect(first.getByRole("combobox")).toHaveValue("returned");
+  await first.getByRole("combobox").selectOption("booked");
+  await expect(page.locator(".notice[role='alert']")).toContainText(
+    "โหมดตัวอย่างไม่บันทึกข้อมูล",
+  );
+  await expect(first.getByRole("combobox")).toHaveValue("returned");
   await expect(sidebar.locator(".queue-records tbody tr")).toHaveCount(7);
   await sidebar.getByRole("tab", { name: /Fujifilm X100V/ }).click();
   await expect(sidebar.locator(".queue-records tbody tr")).toHaveCount(2);
@@ -219,8 +278,12 @@ test("table and calendar create and edit the same queues, including another mont
     .getByRole("button", { name: "เพิ่มคิวในตาราง", exact: true })
     .click();
   const form = sidebar.getByRole("form", { name: "เพิ่มคิวในตาราง" });
+  await expect(form.locator("tbody td")).toHaveCount(8);
   await form.getByLabel("ชื่อลูกค้า", { exact: false }).fill("ลูกค้าจากตาราง");
   await form.getByLabel("เบอร์โทร", { exact: false }).fill("0812345678");
+  await form
+    .getByLabel("หมายเหตุ", { exact: true })
+    .fill("รับกล้องก่อนเที่ยง\nแนบแบตเตอรี่สำรอง");
   await form.getByLabel("วันเริ่มเช่า", { exact: false }).fill("2030-01-10");
   await form.getByLabel("วันสิ้นสุดเช่า", { exact: false }).fill("2030-01-12");
   await form
@@ -247,6 +310,12 @@ test("table and calendar create and edit the same queues, including another mont
   await expect(form).toHaveCount(0);
   await expect(sidebar.locator(".queue-records")).toContainText(
     "ลูกค้าจากตาราง",
+  );
+  await expect(sidebar.locator(".queue-rental-dates")).toHaveText(
+    "10 - 12 มกราคม 2573",
+  );
+  await expect(sidebar.locator(".queue-notes")).toHaveText(
+    "รับกล้องก่อนเที่ยง\nแนบแบตเตอรี่สำรอง",
   );
   await expect(sidebar.locator(".queue-records")).toContainText(
     `กำหนดส่ง ${thaiDate("2030-01-08", true)}`,
@@ -288,13 +357,17 @@ test("table and calendar create and edit the same queues, including another mont
   await sidebar.getByRole("button", { name: /แก้ไขคิว/ }).click();
   const editor = page.getByRole("dialog", { name: /แก้ไขคิว MQS/ });
   await editor.getByLabel("ชื่อลูกค้า", { exact: false }).fill("แก้ไขจากตาราง");
-  await editor.getByLabel("สถานะ", { exact: false }).selectOption("dispatched");
   await editor.getByRole("button", { name: "บันทึกคิว", exact: true }).click();
   await expect(editor).not.toBeVisible();
   await expect(sidebar.locator(".queue-records")).toContainText(
     "แก้ไขจากตาราง",
   );
-  await expect(sidebar.locator(".queue-records")).toContainText("ส่งมอบแล้ว");
+  const statusSelect = sidebar.getByRole("combobox", {
+    name: /^สถานะคิว MQS-/,
+  });
+  await statusSelect.selectOption("dispatched");
+  await expect(statusSelect).toHaveValue("dispatched");
+  expect(state.statusWrites).toHaveLength(1);
   await sidebar.getByRole("link", { name: /ดูคิว.*ในปฏิทิน/ }).click();
   await expect(page.locator(".fc-daygrid-event.event-dispatched")).toHaveCount(
     1,
@@ -306,4 +379,77 @@ test("table and calendar create and edit the same queues, including another mont
       .getByLabel("ชื่อลูกค้า", { exact: false }),
   ).toHaveValue("แก้ไขจากตาราง");
   expect(errors).toEqual([]);
+});
+
+test("status dropdown keeps all cameras in a queue consistent and preserves data after rejected writes", async ({
+  page,
+}) => {
+  const state = await openIsolatedWorkspace(page);
+  const samples = demoBookings();
+  const booking: Booking = {
+    ...samples[0],
+    status: "cancelled",
+    notes: "หมายเหตุเดิม\nเก็บข้อมูลลูกค้าไว้",
+    booking_cameras: [
+      samples[0].booking_cameras[0],
+      samples[1].booking_cameras[0],
+    ].map((camera) => ({
+      ...camera,
+      booking_id: samples[0].id,
+      cancelled: true,
+      blocked_start: samples[0].booking_cameras[0].blocked_start,
+      blocked_end: samples[0].booking_cameras[0].blocked_end,
+    })),
+  };
+  state.bookings.push(booking);
+  await page.getByRole("button", { name: "โหลดตารางล่าสุด" }).click();
+  await page.getByLabel("กรองสถานะ", { exact: true }).selectOption("all");
+  const records = page.locator(".queue-records");
+  const selects = records.getByRole("combobox");
+  await expect(selects).toHaveCount(2);
+  await expect(selects.first()).toHaveValue("cancelled");
+  await expect(selects.last()).toHaveValue("cancelled");
+  state.rejectStatus("conflict");
+  await selects.first().selectOption("booked");
+  await expect(page.getByRole("alert")).toContainText("กล้องมีคิวทับซ้อน");
+  await expect(selects.first()).toHaveValue("cancelled");
+  await expect(selects.last()).toHaveValue("cancelled");
+  await expect(records.locator("tbody tr")).toHaveCount(2);
+  await expect(records.locator(".queue-notes").first()).toHaveText(
+    booking.notes,
+  );
+  expect(booking.version).toBe(1);
+  state.rejectStatus("stale");
+  await selects.first().selectOption("booked");
+  await expect(page.getByRole("alert")).toContainText(
+    "มีแอดมินแก้ไขคิวนี้แล้ว",
+  );
+  await expect(selects.first()).toHaveValue("cancelled");
+  // Refresh the version after an edit by another admin, then retry safely.
+  booking.version += 1;
+  state.rejectStatus(null);
+  await page
+    .getByRole("alert")
+    .getByRole("button", { name: "โหลดตารางล่าสุด", exact: true })
+    .click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await selects.first().selectOption("booked");
+  await expect(selects.first()).toHaveValue("booked");
+  await expect(selects.last()).toHaveValue("booked");
+  expect(state.statusWrites.at(-1)?.version).toBe(2);
+  await selects.last().selectOption("returned");
+  await expect(selects.first()).toHaveValue("returned");
+  await expect(selects.last()).toHaveValue("returned");
+  expect(state.statusWrites.at(-1)?.version).toBe(3);
+  expect(booking.version).toBe(4);
+  await expect(records.locator(".queue-notes").first()).toHaveText(
+    booking.notes,
+  );
+  await records
+    .getByRole("link", { name: /ดูคิว.*ในปฏิทิน/ })
+    .first()
+    .click();
+  await expect(
+    page.locator(".fc-daygrid-event.event-returned").first(),
+  ).toBeVisible();
 });

@@ -475,19 +475,22 @@ export function BookingForm({
                       </select>
                     </label>
                   </td>
+                  <td>
+                    <label>
+                      หมายเหตุ
+                      <textarea
+                        rows={4}
+                        maxLength={4000}
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                      />
+                    </label>
+                  </td>
                 </tr>
               </tbody>
             </table>
           </div>
           <div className="queue-entry-footer">
-            <label>
-              หมายเหตุ
-              <input
-                maxLength={4000}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
-            </label>
             <div className="button-row">
               <button
                 type="button"

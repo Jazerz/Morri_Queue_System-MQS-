@@ -2487,7 +2487,7 @@ label textarea {
 }
 .queue-table {
   width: 100%;
-  min-width: 1080px;
+  min-width: 1400px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
@@ -2519,7 +2519,9 @@ label textarea {
 .queue-table th:nth-child(3) {
   width: 190px;
 }
-.queue-table th:nth-child(4),
+.queue-table th:nth-child(4) {
+  width: 180px;
+}
 .queue-table th:nth-child(5) {
   width: 155px;
 }
@@ -2527,7 +2529,10 @@ label textarea {
   width: 170px;
 }
 .queue-table th:nth-child(7) {
-  width: 125px;
+  width: 150px;
+}
+.queue-table th:nth-child(8) {
+  width: 210px;
 }
 .queue-table td > strong,
 .queue-table td > time {
@@ -2547,9 +2552,20 @@ label textarea {
 .queue-table tbody tr:hover {
   background: #fffbfd;
 }
-.queue-address {
+.queue-address,
+.queue-notes {
   white-space: pre-wrap;
   line-height: 1.8;
+}
+.queue-rental-dates {
+  display: block;
+  font-weight: 500;
+}
+.queue-status-select {
+  min-height: 38px;
+  padding: 8px;
+  font-size: 11px;
+  border-color: currentColor;
 }
 .queue-edit-button {
   padding: 0;
@@ -2623,14 +2639,10 @@ label textarea {
 .queue-entry-footer {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: flex-end;
   gap: 16px;
   margin-top: 14px;
-}
-.queue-entry-footer > label {
-  flex: 1;
-  min-width: 150px;
-  font-size: 11px;
 }
 .queue-entry .notice {
   margin-top: 12px;

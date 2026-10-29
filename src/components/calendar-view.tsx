@@ -14,7 +14,7 @@ import {
   RefreshCw,
   ArrowUpRight,
 } from "lucide-react";
-import type { Booking, BookingInput, Catalog } from "@/lib/types";
+import type { Booking, BookingInput, Catalog, Status } from "@/lib/types";
 import { statuses } from "@/lib/types";
 import {
   addDays,
@@ -32,6 +32,7 @@ import { PreparationDashboard } from "./preparation-dashboard";
 import { cameraColors } from "@/lib/calendar-colors";
 import { occupiedInterval } from "@/lib/booking-availability";
 import { cameraWeekRows, type CameraPeriod } from "@/lib/calendar-layout";
+import { changeStatus } from "@/app/actions";
 export function CalendarView({
   catalog,
   demoBookings,
@@ -64,6 +65,7 @@ export function CalendarView({
     date?: string;
   } | null>(null);
   const [opening, setOpening] = useState(false);
+  const [statusError, setStatusError] = useState("");
   useEffect(() => {
     const check = () => {
       const today = todayBangkok();
@@ -249,7 +251,54 @@ export function CalendarView({
         ),
     );
   const isTodayLoaded = range.start <= today && range.end >= today;
+  async function bookingStatusChanged(booking: Booking, nextStatus: Status) {
+    setStatusError("");
+    setSuccess("");
+    if (demoBookings) {
+      setStatusError(
+        "โหมดตัวอย่างไม่บันทึกข้อมูล กรุณาเชื่อม Supabase เพื่อใช้งานจริง",
+      );
+      return;
+    }
+    let saved = false;
+    try {
+      const result = await changeStatus(
+        booking.id,
+        booking.version,
+        nextStatus,
+      );
+      if (!result.ok) {
+        setStatusError(result.error);
+        return;
+      }
+      saved = true;
+      // Read back the authoritative version before enabling another status edit.
+      const response = await fetch(`/api/bookings?id=${booking.id}`, {
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error("โหลดสถานะล่าสุดไม่สำเร็จ");
+      const updated: Booking = await response.json();
+      setBookings((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      if (
+        status !== "all" &&
+        (status ? status !== updated.status : updated.status === "cancelled")
+      )
+        setStatus("all");
+      setSuccess(
+        `บันทึกสถานะคิว MQS-${booking.reference}: ${statuses[updated.status]}`,
+      );
+    } catch {
+      setStatusError(
+        saved
+          ? "บันทึกสถานะแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ กรุณาโหลดตารางล่าสุดก่อนแก้ไขต่อ"
+          : "ไม่สามารถเชื่อมต่อได้ กรุณาลองอีกครั้ง",
+      );
+    }
+  }
   function bookingSaved(input: BookingInput) {
+    setStatusError("");
     setSuccess("บันทึกคิวเรียบร้อยแล้ว");
     setReload((n) => n + 1);
     // A queue added outside the current month must become visible in both views.
@@ -373,6 +422,22 @@ export function CalendarView({
         </>
       )}
       {success && <Notice kind="success">{success}</Notice>}
+      {statusError && (
+        <Notice kind="error">
+          {statusError}{" "}
+          {!demoBookings && (
+            <button
+              className="text-button"
+              onClick={() => {
+                setStatusError("");
+                setReload((n) => n + 1);
+              }}
+            >
+              โหลดตารางล่าสุด
+            </button>
+          )}
+        </Notice>
+      )}
       {error && (
         <Notice kind="error">
           {error}{" "}
@@ -641,6 +706,7 @@ export function CalendarView({
             }}
             onOpen={(id) => void openBooking(id)}
             onSaved={bookingSaved}
+            onStatusChange={bookingStatusChanged}
             onRefresh={() => setReload((n) => n + 1)}
             onNavigate={(direction) => {
               const date = new Date(`${range.start}T00:00:00Z`);

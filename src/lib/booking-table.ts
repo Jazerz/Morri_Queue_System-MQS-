@@ -1,4 +1,4 @@
-import { addDays } from "./dates";
+import { addDays, thaiDate } from "./dates";
 import { supportsNextDayReturn } from "./booking-availability";
 import { supportsAppointment } from "./preparation";
 import type { Booking, BookingCamera } from "./types";
@@ -7,11 +7,19 @@ export const bookingTableColumns = [
   "รุ่นกล้อง",
   "ชื่อลูกค้า",
   "ที่อยู่",
-  "วันใช้กล้อง (วันเริ่มเช่า)",
+  "วันใช้กล้อง",
   "วันคืนกล้อง",
   "การจัดส่ง",
   "สถานะ",
+  "หมายเหตุ",
 ] as const;
+
+export function rentalDateRange(start: string, end: string) {
+  if (start === end) return thaiDate(start, true);
+  if (start.slice(0, 7) === end.slice(0, 7))
+    return `${Number(start.slice(8))} - ${thaiDate(end, true)}`;
+  return `${thaiDate(start, true)} - ${thaiDate(end, true)}`;
+}
 
 export function cameraSchedule(booking: Booking, camera: BookingCamera) {
   return {

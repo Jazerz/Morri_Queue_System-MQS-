@@ -1,8 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { bookingTableRows, cameraSchedule } from "../src/lib/booking-table";
+import {
+  bookingTableRows,
+  cameraSchedule,
+  rentalDateRange,
+} from "../src/lib/booking-table";
 import { demoBookings, demoCatalog } from "../src/lib/demo";
 
 describe("booking table schedules", () => {
+  it("shows the inclusive rental period, including same-day, month and year boundaries", () => {
+    expect(rentalDateRange("2026-10-01", "2026-10-02")).toBe(
+      "1 - 2 ตุลาคม 2569",
+    );
+    expect(rentalDateRange("2026-10-04", "2026-10-04")).toBe("4 ตุลาคม 2569");
+    expect(rentalDateRange("2026-10-31", "2026-11-02")).toBe(
+      "31 ตุลาคม 2569 - 2 พฤศจิกายน 2569",
+    );
+    expect(rentalDateRange("2026-12-31", "2027-01-02")).toBe(
+      "31 ธันวาคม 2569 - 2 มกราคม 2570",
+    );
+  });
   it("uses saved shipping buffers and preserves the rental end for EMS", () => {
     const booking = demoBookings().find((b) => b.delivery_name === "EMS")!;
     const camera = {
