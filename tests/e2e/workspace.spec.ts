@@ -147,8 +147,25 @@ test("overlapping cameras keep their rental start visible on the 15th", async ({
   await page.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
   await page.getByRole("button", { name: "สัปดาห์", exact: true }).click();
   await expect(page.locator(".fc-dayGridWeek-view")).toBeVisible();
-  await checkLanes();
-  await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
+  // The current week may be empty later in the month. Navigate to the rental
+  // under test so these assertions always exercise actual camera lanes.
+  for (let step = 0; step < 6; step++) {
+    if (await page.locator(`.fc-daygrid-day[data-date="${startDate}"]`).count())
+      break;
+    const firstDay = await page
+      .locator(".fc-daygrid-day")
+      .first()
+      .getAttribute("data-date");
+    await page
+      .getByRole("button", {
+        name: firstDay! > startDate! ? "ก่อนหน้า" : "ถัดไป",
+        exact: true,
+      })
+      .click();
+  }
+  await expect(
+    page.locator(`.fc-daygrid-day[data-date="${startDate}"]`),
+  ).toBeVisible();
   await checkLanes();
   const buffer = page.locator(".camera-period.event-buffer").first();
   await expect(buffer).toBeVisible();
@@ -158,6 +175,9 @@ test("overlapping cameras keep their rental start visible on the 15th", async ({
   await page.locator(".camera-lane").first().focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
+  await page.getByRole("button", { name: "ถัดไป", exact: true }).click();
+  await checkLanes();
 });
 
 test("login entry and owner management preview", async ({ page }, testInfo) => {

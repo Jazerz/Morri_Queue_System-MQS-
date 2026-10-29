@@ -14,7 +14,7 @@ import {
   RefreshCw,
   ArrowUpRight,
 } from "lucide-react";
-import type { Booking, Catalog } from "@/lib/types";
+import type { Booking, BookingInput, Catalog } from "@/lib/types";
 import { statuses } from "@/lib/types";
 import {
   addDays,
@@ -27,6 +27,7 @@ import {
 } from "@/lib/dates";
 import { AddButton, Notice, PageHeading, StatusBadge } from "./ui";
 import { BookingForm } from "./booking-form";
+import { BookingSidebar } from "./booking-sidebar";
 import { PreparationDashboard } from "./preparation-dashboard";
 import { cameraColors } from "@/lib/calendar-colors";
 import { occupiedInterval } from "@/lib/booking-availability";
@@ -240,6 +241,26 @@ export function CalendarView({
         ),
     );
   const isTodayLoaded = range.start <= today && range.end >= today;
+  function bookingSaved(input: BookingInput) {
+    setSuccess("บันทึกคิวเรียบร้อยแล้ว");
+    setReload((n) => n + 1);
+    // A queue added outside the current month must become visible in both views.
+    calendar.current?.getApi().gotoDate(input.start_date);
+    if (
+      model &&
+      !input.cameras.some((c) =>
+        catalog.units.some((u) => u.id === c.unit_id && u.model_id === model),
+      )
+    )
+      setModel("");
+    if (unit && !input.cameras.some((c) => c.unit_id === unit)) setUnit("");
+    if (method && method !== input.delivery_method_id) setMethod("");
+    if (
+      status !== "all" &&
+      (status ? status !== input.status : input.status === "cancelled")
+    )
+      setStatus(input.status === "cancelled" ? "all" : "");
+  }
   const upcoming = filtered
     .filter(
       (b) =>
@@ -621,6 +642,28 @@ export function CalendarView({
           <div className="quiet-empty">ยังไม่มีคิวที่กำลังจะมาถึงในช่วงนี้</div>
         )}
       </section>
+      <BookingSidebar
+        catalog={catalog}
+        bookings={filtered}
+        model={model}
+        unit={unit}
+        range={range}
+        loading={loading}
+        error={error}
+        opening={opening}
+        onModelChange={(id) => {
+          setModel(id);
+          setUnit("");
+        }}
+        onOpen={(id) => void openBooking(id)}
+        onSaved={bookingSaved}
+        onRefresh={() => setReload((n) => n + 1)}
+        onNavigate={(direction) => {
+          calendar.current?.getApi()[direction]();
+        }}
+        onShowCalendar={(date) => calendar.current?.getApi().gotoDate(date)}
+        demoBookings={demoBookings}
+      />
       {editor && (
         <BookingForm
           key={
@@ -637,10 +680,9 @@ export function CalendarView({
               ? () => void openBooking(editor.booking!.id)
               : undefined
           }
-          onSaved={() => {
+          onSaved={(input) => {
             setEditor(null);
-            setSuccess("บันทึกคิวเรียบร้อยแล้ว");
-            setReload((n) => n + 1);
+            bookingSaved(input);
           }}
           demoBookings={demoBookings}
         />

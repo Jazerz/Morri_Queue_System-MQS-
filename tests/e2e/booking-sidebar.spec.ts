@@ -1,0 +1,296 @@
+import { test, expect, type Page } from "@playwright/test";
+import { createRequire } from "node:module";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { demoCatalog } from "../../src/lib/demo";
+import { addDays, overlaps, thaiDate } from "../../src/lib/dates";
+import type { Booking, BookingInput } from "../../src/lib/types";
+
+let harness: string;
+let styles: string;
+test.beforeAll(async () => {
+  // Bundle the actual workspace with only the server-action transport replaced.
+  // This exercises bidirectional saves without a live Supabase project.
+  const require = createRequire(path.resolve("package.json"));
+  const fromVitest = createRequire(require.resolve("vitest/package.json"));
+  const fromVite = createRequire(fromVitest.resolve("vite/package.json"));
+  const esbuild = fromVite("esbuild") as {
+    build: (
+      options: Record<string, unknown>,
+    ) => Promise<{ outputFiles: { text: string }[] }>;
+  };
+  const result = await esbuild.build({
+    entryPoints: [path.resolve("tests/e2e/fixtures/booking-workspace.tsx")],
+    bundle: true,
+    write: false,
+    format: "iife",
+    jsx: "automatic",
+    define: { "process.env.NODE_ENV": '"production"' },
+    alias: {
+      "@/app/actions": path.resolve("tests/e2e/fixtures/booking-actions.ts"),
+    },
+  });
+  harness = result.outputFiles[0].text;
+  styles = (await readFile("src/app/globals.css", "utf8")).replace(
+    /^@import .*$/gm,
+    "",
+  );
+});
+
+async function openIsolatedWorkspace(page: Page) {
+  const bookings: Booking[] = [];
+  let rejectSave = false;
+  await page.route("**/test-workspace", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<html lang="th"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/test-styles.css"></head><body><div id="root"></div><script src="/test-workspace.js"></script></body></html>',
+    }),
+  );
+  await page.route("**/test-styles.css", (route) =>
+    route.fulfill({ contentType: "text/css", body: styles }),
+  );
+  await page.route("**/test-workspace.js", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: harness }),
+  );
+  await page.route("**/api/preparation", (route) =>
+    route.fulfill({ json: { today: "2026-10-28", tasks: [] } }),
+  );
+  await page.route("**/api/bookings?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const id = params.get("id");
+    return route.fulfill({
+      json: id
+        ? bookings.find((b) => b.id === id)
+        : bookings.filter((b) =>
+            b.booking_cameras.some((c) =>
+              overlaps(
+                c.blocked_start,
+                c.blocked_end,
+                params.get("start")!,
+                params.get("end")!,
+              ),
+            ),
+          ),
+    });
+  });
+  await page.route("**/test-booking-save", async (route) => {
+    if (rejectSave)
+      return route.fulfill({
+        json: {
+          ok: false,
+          code: "conflict",
+          error: "กล้องมีคิวทับซ้อน กรุณาตรวจข้อมูลล่าสุด",
+        },
+      });
+    const input = route.request().postDataJSON() as BookingInput;
+    const method = demoCatalog.deliveries.find(
+      (d) => d.id === input.delivery_method_id,
+    )!;
+    const existing = bookings.find((b) => b.id === input.id);
+    const id =
+      input.id ??
+      `00000000-0000-4000-8000-${String(bookings.length + 501).padStart(12, "0")}`;
+    const booking: Booking = {
+      ...input,
+      id,
+      reference: existing?.reference ?? bookings.length + 501,
+      delivery_name: method.name,
+      days_before: method.days_before,
+      days_after: method.days_after,
+      requires_address: method.requires_address,
+      version: (existing?.version ?? 0) + 1,
+      created_at: "",
+      updated_at: "",
+      created_by: "",
+      updated_by: "",
+      booking_cameras: input.cameras.map((c, index) => {
+        const unit = demoCatalog.units.find((u) => u.id === c.unit_id)!;
+        return {
+          id: `${id}-${index}`,
+          booking_id: id,
+          unit_id: unit.id,
+          model_id: unit.model_id,
+          model_name: demoCatalog.models.find((m) => m.id === unit.model_id)!
+            .name,
+          unit_code: unit.code,
+          unit_number: unit.number,
+          color: unit.color,
+          price: c.price,
+          blocked_start: addDays(input.start_date, -method.days_before),
+          blocked_end: addDays(input.end_date, method.days_after),
+          cancelled: input.status === "cancelled",
+        };
+      }),
+      booking_gadgets: input.gadgets,
+    };
+    if (existing) bookings.splice(bookings.indexOf(existing), 1, booking);
+    else bookings.push(booking);
+    await route.fulfill({ json: { ok: true, id } });
+  });
+  await page.goto("/test-workspace");
+  await expect(page.locator(".fc")).toBeVisible();
+  return {
+    bookings,
+    rejectSave: (value: boolean) => {
+      rejectSave = value;
+    },
+  };
+}
+
+test("sidebar has seven columns, model tabs, scrolling, editing and shared navigation", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/demo");
+  await page.getByRole("button", { name: "ตารางคิว", exact: true }).click();
+  const sidebar = page.getByRole("dialog", { name: "ตารางคิวเช่ากล้อง" });
+  await expect(sidebar).toBeVisible();
+  await expect(sidebar.locator(".queue-records th")).toHaveCount(7);
+  await expect(sidebar.locator(".queue-records tbody tr")).toHaveCount(7);
+  await sidebar.getByRole("tab", { name: /Fujifilm X100V/ }).click();
+  await expect(sidebar.locator(".queue-records tbody tr")).toHaveCount(2);
+  await expect(sidebar.locator(".queue-records")).not.toContainText("CAN-01");
+  await expect(page.getByLabel("กรองรุ่นกล้อง")).toHaveValue(
+    demoCatalog.models[1].id,
+  );
+  await sidebar
+    .getByRole("button", { name: /แก้ไขคิว/ })
+    .first()
+    .click();
+  const editor = page.getByRole("dialog", { name: /แก้ไขคิว MQS/ });
+  await expect(editor).toBeVisible();
+  await expect(
+    editor.getByLabel("ชื่อลูกค้า", { exact: false }),
+  ).not.toBeEmpty();
+  await editor.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
+  await expect(sidebar).toBeVisible();
+  await sidebar.getByRole("tab", { name: /ทุกรุ่นกล้อง/ }).click();
+  await sidebar.locator(".queue-records").evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+    element.scrollTop = element.scrollHeight;
+  });
+  expect(
+    await sidebar.locator(".queue-records").evaluate((el) => el.scrollLeft),
+  ).toBeGreaterThan(0);
+  await sidebar.screenshot({
+    path: `test-results/queue-sidebar-${testInfo.project.name}.png`,
+  });
+  await sidebar.getByRole("button", { name: "ช่วงถัดไปในตาราง" }).click();
+  await expect(sidebar.locator(".queue-records")).toContainText("ยังไม่มีคิว");
+  await sidebar.getByRole("button", { name: "ช่วงก่อนหน้าในตาราง" }).click();
+  await expect(sidebar.locator(".queue-records tbody tr")).toHaveCount(7);
+  await sidebar
+    .getByRole("button", { name: /ดูคิว.*ในปฏิทิน/ })
+    .first()
+    .click();
+  await expect(sidebar).not.toBeVisible();
+  await expect(page.locator(".fc-dayGridMonth-view")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("table and calendar create and edit the same queues, including another month and failed saves", async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const state = await openIsolatedWorkspace(page);
+  await page.getByRole("button", { name: "ตารางคิว", exact: true }).click();
+  const sidebar = page.getByRole("dialog", { name: "ตารางคิวเช่ากล้อง" });
+  await sidebar.getByRole("tab", { name: /Canon PowerShot/ }).click();
+  await sidebar
+    .getByRole("button", { name: "เพิ่มคิวในตาราง", exact: true })
+    .click();
+  const form = sidebar.getByRole("form", { name: "เพิ่มคิวในตาราง" });
+  await form.getByLabel("ชื่อลูกค้า", { exact: false }).fill("ลูกค้าจากตาราง");
+  await form.getByLabel("เบอร์โทร", { exact: false }).fill("0812345678");
+  await form.getByLabel("วันเริ่มเช่า", { exact: false }).fill("2030-01-10");
+  await form.getByLabel("วันสิ้นสุดเช่า", { exact: false }).fill("2030-01-12");
+  await form
+    .getByLabel("วิธีส่ง", { exact: false })
+    .selectOption({ label: "EMS" });
+  await form
+    .getByLabel("ที่อยู่ / จุดนัดรับ", { exact: false })
+    .fill("123 ถนนตัวอย่าง\nกรุงเทพฯ 10100");
+  await form
+    .getByLabel("กล้องที่ต้องการเช่า", { exact: false })
+    .selectOption(demoCatalog.units[0].id);
+  await expect(form.getByLabel("ค่าเช่ารวม", { exact: false })).toHaveValue(
+    "1200",
+  );
+  state.rejectSave(true);
+  await form.getByRole("button", { name: "บันทึกคิวในตาราง" }).click();
+  await expect(form.getByRole("alert")).toContainText("กล้องมีคิวทับซ้อน");
+  await expect(form.getByLabel("ชื่อลูกค้า", { exact: false })).toHaveValue(
+    "ลูกค้าจากตาราง",
+  );
+  expect(state.bookings).toHaveLength(0);
+  state.rejectSave(false);
+  await form.getByRole("button", { name: "บันทึกคิวในตาราง" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(sidebar.locator(".queue-records")).toContainText(
+    "ลูกค้าจากตาราง",
+  );
+  await expect(sidebar.locator(".queue-records")).toContainText(
+    `กำหนดส่ง ${thaiDate("2030-01-08", true)}`,
+  );
+  expect(
+    await sidebar.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true);
+  await expect(
+    sidebar.getByRole("button", { name: "ปิดตารางคิว" }),
+  ).toBeInViewport();
+  await expect(
+    page.locator('.camera-rental[data-start="2030-01-10"]'),
+  ).toHaveCount(1);
+  await sidebar.screenshot({
+    path: `test-results/queue-saved-${testInfo.project.name}.png`,
+  });
+  await sidebar.getByRole("button", { name: "ปิดตารางคิว" }).click();
+  await page.getByRole("button", { name: "เพิ่มคิวใหม่", exact: true }).click();
+  const modal = page.getByRole("dialog", { name: "เพิ่มคิวเช่ากล้อง" });
+  await modal
+    .getByLabel("ชื่อลูกค้า", { exact: false })
+    .fill("ลูกค้าจากปฏิทิน");
+  await modal.getByLabel("เบอร์โทร", { exact: false }).fill("0898765432");
+  await modal.getByLabel("วันเริ่มเช่า", { exact: false }).fill("2030-01-20");
+  await modal.getByLabel("วันสิ้นสุดเช่า", { exact: false }).fill("2030-01-20");
+  await modal
+    .locator(".camera-choice")
+    .filter({ hasText: "FUJI-01" })
+    .getByRole("checkbox")
+    .check();
+  await modal.getByRole("button", { name: "บันทึกคิว", exact: true }).click();
+  await expect(modal).not.toBeVisible();
+  await page.getByRole("button", { name: "ตารางคิว", exact: true }).click();
+  await expect(sidebar.locator(".queue-records")).toContainText(
+    "ลูกค้าจากปฏิทิน",
+  );
+  await sidebar.getByRole("tab", { name: /Fujifilm X100V/ }).click();
+  await expect(sidebar.locator(".queue-records tbody tr")).toHaveCount(1);
+  await sidebar.getByRole("button", { name: /แก้ไขคิว/ }).click();
+  const editor = page.getByRole("dialog", { name: /แก้ไขคิว MQS/ });
+  await editor.getByLabel("ชื่อลูกค้า", { exact: false }).fill("แก้ไขจากตาราง");
+  await editor.getByLabel("สถานะ", { exact: false }).selectOption("dispatched");
+  await editor.getByRole("button", { name: "บันทึกคิว", exact: true }).click();
+  await expect(editor).not.toBeVisible();
+  await expect(sidebar.locator(".queue-records")).toContainText(
+    "แก้ไขจากตาราง",
+  );
+  await expect(sidebar.locator(".queue-records")).toContainText("ส่งมอบแล้ว");
+  await expect(page.locator(".fc-daygrid-event.event-dispatched")).toHaveCount(
+    1,
+  );
+  await sidebar.getByRole("button", { name: "ปิดตารางคิว" }).click();
+  await page.locator(".camera-rental").click();
+  await expect(
+    page
+      .getByRole("dialog", { name: /แก้ไขคิว MQS/ })
+      .getByLabel("ชื่อลูกค้า", { exact: false }),
+  ).toHaveValue("แก้ไขจากตาราง");
+  expect(errors).toEqual([]);
+});

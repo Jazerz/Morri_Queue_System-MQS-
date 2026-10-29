@@ -18,6 +18,7 @@ import {
   supportsNextDayReturn,
 } from "@/lib/booking-availability";
 import { Modal, Notice } from "./ui";
+import { bookingTableColumns } from "@/lib/booking-table";
 export function BookingForm({
   catalog,
   booking,
@@ -26,14 +27,18 @@ export function BookingForm({
   onSaved,
   onReload,
   demoBookings,
+  layout = "modal",
+  initialModelId,
 }: {
   catalog: Catalog;
   booking?: Booking;
   initialDate?: string;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (input: BookingInput) => void;
   onReload?: () => void;
   demoBookings?: Booking[];
+  layout?: "modal" | "table";
+  initialModelId?: string;
 }) {
   const [customer, setCustomer] = useState(booking?.customer_name ?? ""),
     [phone, setPhone] = useState(booking?.phone ?? ""),
@@ -248,12 +253,278 @@ export function BookingForm({
         if (result.code === "conflict") setAvailabilityVersion((v) => v + 1);
         return;
       }
-      onSaved();
+      onSaved(input);
     } catch {
       setError("ไม่สามารถเชื่อมต่อได้ กรุณาลองอีกครั้ง");
     } finally {
       setPending(false);
     }
+  }
+  if (layout === "table") {
+    const units = availableUnits.filter(
+      (u) => !initialModelId || u.model_id === initialModelId,
+    );
+    return (
+      <form
+        onSubmit={submit}
+        className="queue-entry"
+        aria-label="เพิ่มคิวในตาราง"
+      >
+        <fieldset disabled={pending}>
+          <legend>กรอกคิวใหม่ในตาราง</legend>
+          <div
+            className="queue-table-scroll"
+            tabIndex={0}
+            role="region"
+            aria-label="ช่องกรอกคิว เลื่อนซ้ายขวาได้"
+          >
+            <table className="queue-table queue-entry-table">
+              <thead>
+                <tr>
+                  {bookingTableColumns.map((column) => (
+                    <th key={column} scope="col">
+                      {column}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <label>
+                      กล้องที่ต้องการเช่า *
+                      <select
+                        required
+                        value={selected[0] ?? ""}
+                        onChange={(e) =>
+                          setSelected(e.target.value ? [e.target.value] : [])
+                        }
+                      >
+                        <option value="">เลือกกล้อง</option>
+                        {units.map((u) => (
+                          <option
+                            key={u.id}
+                            value={u.id}
+                            disabled={
+                              status !== "cancelled" && conflicts.has(u.id)
+                            }
+                          >
+                            {
+                              catalog.models.find((m) => m.id === u.model_id)
+                                ?.name
+                            }{" "}
+                            · {u.code} · {u.color}
+                            {conflicts.has(u.id) ? " (คิวชน)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {!units.length && (
+                      <small>ยังไม่มีกล้องที่เปิดใช้งานในรุ่นนี้</small>
+                    )}
+                    {selected[0] && (
+                      <label>
+                        ค่าเช่ารวม (บาท) *
+                        <input
+                          type="number"
+                          min="0"
+                          max="9999999999.99"
+                          step="0.01"
+                          required
+                          value={priceFor(selected[0])}
+                          onChange={(e) =>
+                            setPrices({
+                              ...prices,
+                              [selected[0]]: e.target.value,
+                            })
+                          }
+                          placeholder="กรอกราคาเช่า"
+                        />
+                      </label>
+                    )}
+                    {selected[0] && conflicts.has(selected[0]) && (
+                      <small className="conflict-text">
+                        กล้องที่เลือกมีคิวทับซ้อน กรุณาเปลี่ยนกล้องหรือช่วงวัน
+                      </small>
+                    )}
+                  </td>
+                  <td>
+                    <label>
+                      ชื่อลูกค้า *
+                      <input
+                        required
+                        maxLength={200}
+                        value={customer}
+                        onChange={(e) => setCustomer(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      เบอร์โทร *
+                      <input
+                        type="tel"
+                        required
+                        minLength={3}
+                        maxLength={40}
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                      />
+                    </label>
+                  </td>
+                  <td>
+                    <label>
+                      ที่อยู่ / จุดนัดรับ
+                      {delivery?.requires_address ? " *" : ""}
+                      <textarea
+                        rows={4}
+                        required={delivery?.requires_address}
+                        maxLength={2000}
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                      />
+                    </label>
+                  </td>
+                  <td>
+                    <label>
+                      วันเริ่มเช่า *
+                      <input
+                        type="date"
+                        required
+                        value={start}
+                        onChange={(e) => {
+                          setStart(e.target.value);
+                          if (end < e.target.value) setEnd(e.target.value);
+                        }}
+                      />
+                    </label>
+                    {showAppointment && (
+                      <label>
+                        เวลานัดรับ / เวลาส่งแมส
+                        <input
+                          type="time"
+                          value={appointmentTime}
+                          onChange={(e) => setAppointmentTime(e.target.value)}
+                        />
+                      </label>
+                    )}
+                  </td>
+                  <td>
+                    <label>
+                      วันสิ้นสุดเช่า *
+                      <input
+                        type="date"
+                        required
+                        min={start}
+                        value={end}
+                        onChange={(e) => setEnd(e.target.value)}
+                      />
+                    </label>
+                    {showReturn && days > 0 && (
+                      <small>วันนัดคืน {thaiDate(addDays(end, 1), true)}</small>
+                    )}
+                    {showReturn && (
+                      <label>
+                        เวลานัดส่งคืน
+                        <input
+                          type="time"
+                          value={returnTime}
+                          onChange={(e) => setReturnTime(e.target.value)}
+                        />
+                      </label>
+                    )}
+                  </td>
+                  <td>
+                    <label>
+                      วิธีส่ง *
+                      <select
+                        required
+                        value={deliveryId}
+                        onChange={(e) => setDeliveryId(e.target.value)}
+                      >
+                        <option value="">เลือกวิธีส่ง</option>
+                        {catalog.deliveries
+                          .filter((d) => d.active)
+                          .map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.name}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    {range && (
+                      <small>
+                        กำหนดส่ง{" "}
+                        {thaiDate(showAppointment ? start : range.start, true)}
+                        <br />
+                        เผื่อก่อน {delivery?.days_before} / หลัง{" "}
+                        {delivery?.days_after} วัน
+                      </small>
+                    )}
+                  </td>
+                  <td>
+                    <label>
+                      สถานะ
+                      <select
+                        value={status}
+                        onChange={(e) => setStatus(e.target.value as Status)}
+                      >
+                        {Object.entries(statuses).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div className="queue-entry-footer">
+            <label>
+              หมายเหตุ
+              <input
+                maxLength={4000}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </label>
+            <div className="button-row">
+              <button
+                type="button"
+                className="button secondary"
+                onClick={onClose}
+              >
+                ยกเลิกการเพิ่ม
+              </button>
+              <button
+                type="submit"
+                className="button primary"
+                disabled={
+                  pending ||
+                  (!demoBookings &&
+                    status !== "cancelled" &&
+                    (checking || !!availabilityError))
+                }
+              >
+                {pending ? "กำลังบันทึก…" : "บันทึกคิวในตาราง"}
+              </button>
+            </div>
+          </div>
+        </fieldset>
+        {availabilityError && <Notice kind="error">{availabilityError}</Notice>}
+        {error && <Notice kind="error">{error}</Notice>}
+        {checking && (
+          <p className="queue-entry-hint" role="status">
+            กำลังตรวจวันว่าง…
+          </p>
+        )}
+        {demoBookings && (
+          <Notice>
+            ข้อมูลตัวอย่าง — กรอกและทดลองเลือกกล้องได้ แต่จะไม่บันทึก
+          </Notice>
+        )}
+      </form>
+    );
   }
   return (
     <Modal
