@@ -9,7 +9,6 @@ import {
   Download,
   SlidersHorizontal,
   LogOut,
-  Sparkles,
   ArrowUpRight,
   ShieldCheck,
   Table2,
@@ -84,15 +83,6 @@ export function Shell({
           })}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-note">
-            <Sparkles size={20} />
-            <strong>ทุกคิว เป็นระเบียบ</strong>
-            <p>
-              พื้นที่เล็ก ๆ สำหรับดูแล
-              <br />
-              กล้องและความทรงจำดี ๆ
-            </p>
-          </div>
           <div className="user-card">
             <span className="avatar">{name.slice(0, 1)}</span>
             <span>

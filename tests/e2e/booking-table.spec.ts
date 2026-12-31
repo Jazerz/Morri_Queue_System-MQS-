@@ -688,6 +688,21 @@ test("tracking dashboard searches and filters scans and shows exception reasons"
     page.getByRole("heading", { name: "ติดตามพัสดุ", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".ems-metrics button")).toHaveCount(7);
+  const status = page.getByLabel("สถานะพัสดุ");
+  await expect(status.locator("option")).toHaveText([
+    "ทุกสถานะ",
+    "ยังไม่มีเลขพัสดุ",
+    "รับเข้าระบบ",
+    "ระหว่างการขนส่ง",
+    "อยู่ระหว่างการนำส่งถึงผู้รับ",
+    "นำจ่ายสำเร็จ",
+    "นำจ่ายไม่สำเร็จ",
+    "ไม่พบข้อมูล",
+  ]);
+  await status.selectOption({ label: "ระหว่างการขนส่ง" });
+  await expect(page.locator(".ems-table tbody tr")).toHaveCount(1);
+  await expect(page.locator(".ems-table")).toContainText("EX123456781TH");
+  await status.selectOption({ label: "ทุกสถานะ" });
   await page.getByPlaceholder(/เลขพัสดุ ชื่อลูกค้า/).fill("ex123456782th");
   await expect(page.locator(".ems-table tbody tr")).toHaveCount(1);
   await expect(page.locator(".ems-table")).toContainText("ตรวจสอบเหตุขัดข้อง");

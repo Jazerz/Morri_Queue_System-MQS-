@@ -29,6 +29,7 @@ import {
   isEMS,
   normalizeTracking,
   type TrackingBooking,
+  type TrackingStatus,
   type Shipment,
 } from "@/lib/tracking";
 import {
@@ -50,6 +51,15 @@ const icons = [
   AlertTriangle,
   ArrowUpRight,
 ];
+const statusFilters = {
+  pending_tracking: statusLabels.pending_tracking,
+  accepted: "รับเข้าระบบ",
+  in_transit: "ระหว่างการขนส่ง",
+  out_for_delivery: "อยู่ระหว่างการนำส่งถึงผู้รับ",
+  delivered: statusLabels.delivered,
+  delivery_failed: statusLabels.delivery_failed,
+  not_found: statusLabels.not_found,
+} satisfies Partial<Record<TrackingStatus, string>>;
 const defaults = {
   search: "",
   model: "",
@@ -186,14 +196,14 @@ function Dashboard({ bookings }: Props) {
               ))}
             </select>
           </label>
-          <label>
+          <label className="ems-status-filter">
             สถานะพัสดุ
             <select
               value={f.status}
               onChange={(e) => set({ ...f, status: e.target.value })}
             >
               <option value="">ทุกสถานะ</option>
-              {Object.entries(statusLabels).map(([key, label]) => (
+              {Object.entries(statusFilters).map(([key, label]) => (
                 <option key={key} value={key}>
                   {label}
                 </option>

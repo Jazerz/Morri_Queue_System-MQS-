@@ -346,28 +346,6 @@ label textarea {
   margin-top: auto;
   padding-top: 50px;
 }
-.sidebar-note {
-  background: linear-gradient(120deg, #fff4f7, #fbf3ef);
-  border: 1px solid #f9e9ee;
-  padding: 19px;
-  border-radius: 12px;
-  margin-bottom: 23px;
-  color: #bc6988;
-}
-.sidebar-note svg {
-  margin-bottom: 11px;
-}
-.sidebar-note strong {
-  display: block;
-  color: #9a6176;
-  font-size: 12px;
-}
-.sidebar-note p {
-  font-size: 11px;
-  color: #b38d9c;
-  line-height: 1.9;
-  margin-top: 7px;
-}
 .user-card {
   border-top: 1px solid var(--line);
   padding-top: 20px;
@@ -3041,7 +3019,8 @@ label textarea {
 .ems-filters label {
   min-width: 0;
 }
-.ems-search {
+.ems-search,
+.ems-status-filter {
   grid-column: span 2;
 }
 .ems-search svg {
@@ -3142,7 +3121,8 @@ label textarea {
   .ems-filters {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ems-search {
+  .ems-search,
+  .ems-status-filter {
     grid-column: auto;
   }
   .ems-metrics {
