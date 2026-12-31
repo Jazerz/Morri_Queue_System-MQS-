@@ -68,9 +68,14 @@ export async function saveBooking(input: unknown): Promise<ActionResult> {
     const parsed = bookingSchema.safeParse(input);
     if (!parsed.success)
       return { ok: false, error: parsed.error.issues[0].message };
-    const { data, error } = await db.rpc("save_booking", {
-      payload: parsed.data,
-    });
+    const { data, error } = await db.rpc(
+      parsed.data.shipments?.length
+        ? "save_booking_with_shipments"
+        : "save_booking",
+      {
+        payload: parsed.data,
+      },
+    );
     if (error) throw error;
     revalidatePath("/", "layout");
     return { ok: true, id: data as string };

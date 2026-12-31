@@ -34,6 +34,8 @@ import {
 import { AddButton, Notice, PageHeading, StatusBadge } from "./ui";
 import { BookingForm } from "./booking-form";
 import { BookingTableView } from "./booking-table-view";
+import { TrackingProvider } from "./shipments";
+import { demoShipments } from "@/lib/demo";
 import { PreparationDashboard } from "./preparation-dashboard";
 import { cameraColors } from "@/lib/calendar-colors";
 import { occupiedInterval } from "@/lib/booking-availability";
@@ -375,7 +377,17 @@ export function CalendarView({
     )
     .slice(0, 4);
   return (
-    <>
+    <TrackingProvider
+      refreshKey={reload}
+      bookings={
+        presentation === "table"
+          ? bookings
+          : editor?.booking
+            ? [editor.booking]
+            : []
+      }
+      demo={demoBookings ? demoShipments(demoBookings) : undefined}
+    >
       <PageHeading
         eyebrow={
           presentation === "table" ? "RENTAL QUEUE" : "YOUR RENTAL WORKSPACE"
@@ -839,6 +851,6 @@ export function CalendarView({
           demoBookings={demoBookings}
         />
       )}
-    </>
+    </TrackingProvider>
   );
 }

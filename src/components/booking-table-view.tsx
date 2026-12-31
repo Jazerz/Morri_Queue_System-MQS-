@@ -25,6 +25,8 @@ import {
 import { thaiDate, todayBangkok } from "@/lib/dates";
 import { supportsAppointment } from "@/lib/preparation";
 import { BookingForm } from "./booking-form";
+import { DeliveryCell } from "./shipments";
+import { isEMS } from "@/lib/tracking";
 
 export function BookingTableView({
   catalog,
@@ -329,6 +331,9 @@ export function BookingTableView({
                     </td>
                     <td>
                       <strong>{booking.delivery_name}</strong>
+                      {isEMS(booking.delivery_name) && (
+                        <DeliveryCell booking={booking} unit={camera.unit_id} />
+                      )}
                       <small>
                         กำหนดส่ง{" "}
                         <time dateTime={dispatchDate}>

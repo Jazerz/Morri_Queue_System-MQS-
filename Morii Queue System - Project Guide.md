@@ -32,6 +32,7 @@ The interface is in Thai, prices are in Thai baht, and operational dates and app
 - [[#8. Testing and maintenance]]
 - [[#9. Current limits and project status]]
 - [[#10. Where to look next]]
+- [[#11. EMS operations and deployment]]
 
 ## 1. The most important things to know
 
@@ -51,6 +52,7 @@ The interface is in Thai, prices are in Thai baht, and operational dates and app
 | Calendar — ปฏิทินคิว | `/` | View bookings, check availability, add/edit bookings, and see today's/tomorrow's preparation tasks. |
 | Cameras and accessories — กล้องและอุปกรณ์ | `/inventory` | Manage camera models, individual units, rental rates, and accessories. |
 | Rental overview — ภาพรวมการเช่า | `/dashboard` | Compare actual rentals, advance bookings, models, and individual camera usage. |
+| Shipment tracking — ติดตามพัสดุ | `/tracking` | Monitor active EMS parcels, review exceptions and identify cameras due for another handover. |
 | Export — ส่งออกข้อมูล | `/export` | Download filtered XLSX or CSV records. |
 | Delivery settings — ตั้งค่าการจัดส่ง | `/settings` | Manage delivery methods, buffer days, and address requirements. |
 | Administrators — จัดการแอดมิน | `/admins` | Owner-only account creation and access management. |
@@ -167,7 +169,7 @@ The owner can create a new account or grant access to an existing Auth account. 
 
 If account creation succeeds but membership creation fails, use **add an existing account** with the same email. Do not create the account again.
 
-`SUPABASE_SECRET_KEY` is server-only and is used for owner-authorized Auth account creation. Never give it a `NEXT_PUBLIC_` prefix or put its value in source control or this note. Without it, an owner can still grant membership to an Auth account created separately in Supabase.
+`SUPABASE_SECRET_KEY` is server-only and is used for owner-authorized Auth account creation and the EMS worker. Never give it a `NEXT_PUBLIC_` prefix or put its value in source control or this note. Without it, an owner can still grant membership to an Auth account created separately in Supabase.
 
 ## 6. Setup and deployment
 
@@ -205,6 +207,7 @@ For a new database, apply migrations in this order:
 2. `202610070002_admin_owner.sql` — owner/admin roles and membership management.
 3. `202610100001_camera_preparation.sql` — pickup appointment times and preparation tracking.
 4. `202610110001_return_appointment.sql` — return times and consecutive booking checks.
+5. `202612310001_ems_tracking.sql` — parcel assignments, immutable scan history, polling controls and RPCs.
 
 Use the SQL Editor or the Supabase migration workflow. For an existing database, apply only pending migrations; do not replay the initial schema. Older bookings without return times need those times entered before scheduling consecutive pickup/messenger rentals on their return day.
 
@@ -353,3 +356,71 @@ These paths refer to the source repository; this note remains readable when copi
 | Demo URL gives 404 | `MQS_DEMO_MODE` must equal `true` for demo access. |
 
 *Prepared from the local README, project specification, configuration, application source, SQL migrations, and test definitions. No credentials or customer records are included.*
+
+## 11. EMS operations and deployment
+
+### Shop workflow
+
+Choose EMS in either booking form. A new rental can omit both numbers. Each number entered on creation covers all selected cameras. For separate boxes, leave the number blank and use **จัดการพัสดุ** in the delivery column after saving. Select the physical units in each box, then use **บันทึกเลข** for each shipment. Repeat independently for the return. Update assignments after changing the camera list. The editor works against the saved booking. Changing a number archives the previous shipment and its timeline. Changing the delivery method hides tracking and suspends polling. Reverting to EMS restores access.
+
+Open the barcode for the latest-first history in Bangkok time. Refresh one parcel there or in the booking table. **อัปเดตสถานะทั้งหมด** includes eligible active parcels across filters. Delivery to the shop means inspection is pending. Check the camera, accessories and condition before manually marking the booking returned. Shipment writes never change rental state, availability or preparation.
+
+### Counts and warnings
+
+The dashboard covers booked and dispatched EMS rentals. Completed and cancelled rentals remain accessible via booking records. Filters apply to rows, with dates based on rental start. Summary cards cover the whole active set. They can overlap.
+
+- Waiting counts distinct bookings with at least one unassigned camera in either direction. Cameras missing a number are grouped by booking and direction.
+- Each moving card counts distinct parcels in that direction with accepted, transit, destination office or delivery-in-progress status. Both delivered cards count distinct delivered parcels by direction.
+- Problems count parcels with an unsuccessful attempt, return to sender, cancellation/withdrawal code, explicit empty result or sync error. A failed lookup retains its last good state and can count in another card as well.
+- Critical counts distinct bookings whose next dispatch is at risk. For each physical unit, use the next active booking's saved blocked start or the start date and time for pickup/messenger. Cancelled cameras and bookings are excluded. Warn within two calendar days, escalating within one day, including delivered returns still awaiting inspection. The existing scheduling functions continue to enforce next-day appointments.
+- Operational assumptions in `src/lib/tracking-dashboard.ts` are adjustable. Warn one day before rental if arrival is unconfirmed, after the assumed return posting day (end plus one), after the saved return buffer, or after 48 hours without a scan (creation time if none). Dates are Bangkok calendar dates. These are shop reminders, never provider arrival estimates.
+
+### Database and permissions
+
+Read-only inspection of `itapvhwxufnlhuomdhit` found nine application tables with RLS, booking camera and auth relationships, owner/admin roles, preparation flags, appointment fields and the existing booking RPCs. These match the dependencies of the first four local migrations. Remote migration history was empty. Do not infer a fresh database from that history. Recheck dependencies, back up and obtain release approval before applying only the new EMS migration on that database. Keep `mqs_private` outside exposed API schemas.
+
+- `booking_shipments` stores direction, original and normalized state, successful check time, error/backoff, revision and audit fields. The partial unique index prevents simultaneous reuse of an active barcode. `shipment_units` references stable physical camera IDs because booking saves can rebuild camera rows. `shipment_events` deduplicates timestamp, code and location per shipment.
+- Active members read via RLS. The authenticated `save_shipment` RPC locks the booking and validates its version, membership, direction, assigned units and revision. `save_booking_with_shipments` wraps the existing booking transaction. A failed parcel write rolls back the booking too. No browser role writes these tables directly.
+- `POST /api/tracking` accepts validated list, history, save and sync commands after admin verification. Refresh takes a shipment ID or the whole eligible set. Only the server worker runs `claim_tracking` and `finish_tracking`. The RLS-protected `tracking_control` singleton shares the daily counter and two-minute lease across instances. Expired results are rejected. Older snapshots cannot replace a newer scan. A failed call updates only error and retry metadata. Cold starts may require a new access token.
+
+### Thailand Post configuration
+
+[Register](https://track.thailandpost.co.th/register), sign in and generate a REST token key under the developer menu. Follow the [official guide](https://track.thailandpost.co.th/developerGuide). Set secrets through Vercel environment settings or local ignored environment files. Keep production and preview credentials isolated. The linked project `morri-queue-system-mqs` uses Next.js on Node 24.x. Inspection found the Supabase variables in production and only demo mode for preview. No tracking settings were present. Use a separate test Supabase database for authenticated preview tests.
+
+| Variable | Use |
+|---|---|
+| `THAILAND_POST_API_TOKEN` | Private REST key. Without this or the Supabase secret the UI still saves and reads cached tracking data. |
+| `SUPABASE_SECRET_KEY` | Server worker and Auth administration only. Retain the existing public Supabase URL and publishable key. |
+| `TRACKING_DAILY_LIMIT` | Local ceiling of 1–10,000 barcode lookups per Bangkok day, default 1,000. Lower it to the confirmed allowance. |
+| `TRACKING_CRON_SECRET` | Random secret of at least 32 characters shared with the authorized scheduler only. |
+| `TRACKING_AUTO_SYNC_ENABLED` | Defaults to false. Set true only after verifying terms, limits, costs and the worker in staging. |
+
+The server POSTs to `https://trackapi.thailandpost.co.th/post/api/v1/authenticate/token` using Token authorization, then to `/post/api/v1/track` with the issued token, Thai language, all statuses and a barcode array. The guide describes a one-month lifetime. The worker uses the actual expiry, refreshes one minute early and retries once after 401/403. Each request times out after eight seconds. It discards signatures, names, contacts and unrelated fields. The supported domestic EMS subset is E plus a letter, nine digits and TH. Confirm actual account formats before broadening validation.
+
+| Provider code | Display meaning |
+|---|---|
+| No number / saved without scans | Waiting for number / awaiting acceptance |
+| 101, 102–103 | Pre-advice, then acceptance |
+| 201–202, 204–205, 208, 211–220 | Transit or processing |
+| 206 | Postal office arrival, displayed as destination stage. The scan alone cannot establish final delivery. |
+| 301–303 | Delivery in progress |
+| 304, 401, 402 | Delivery exception |
+| 203, 501 | Return to sender, delivered |
+| 104, 209, 210 | Other status with cancellation warning |
+| 901 | Financial notification retained in history, previous shipping scan preferred |
+| Empty array / unrecognized code | No information / other status. Missing or malformed data triggers a sync error. |
+
+The guide states a maximum of 1,000 numbers per lookup and 15 requests per three seconds, with a 30-second block. The listed general and organizational allowances of 1,000 and 10,000 per day are labeled subscriptions. REST polling charges, commercial use rights and the applicable account quota still require confirmation. The app reserves each lookup, including failed attempts, and honors lower returned limits and higher counts from `track_count`. One run handles up to 1,000 numbers or the remaining daily allowance, oldest checks first. Run again for any remaining eligible parcels. Leave quota for other applications using the account. Webhooks exist but require subscriptions and a receiving endpoint. MQS uses polling.
+
+### Optional hourly schedule
+
+[Vercel Hobby cron](https://vercel.com/docs/cron-jobs/usage-and-pricing) permits daily execution only. No Vercel cron is registered. The inspected Supabase project had Vault installed, with Cron and pg_net available but disabled. Confirm allowances, commercial terms and approval before enabling any recurring infrastructure.
+
+1. In an isolated environment, deploy the migration and app, keep demo off, and verify both directions, a correction, an inactive admin and a known test barcode. Check provider counts and timestamps against the official site. Never use customer data in automated tests.
+2. Configure the two cron variables in Vercel and redeploy. Enable [Supabase Cron](https://supabase.com/docs/guides/cron/quickstart) and pg_net. In [Vault](https://supabase.com/docs/guides/functions/schedule-functions) create `mqs_tracking_url` for the exact trusted HTTPS origin plus `/api/tracking/cron` and `mqs_tracking_secret` for the matching secret. Restrict Vault writes to trusted operators.
+3. Run [the optional job](supabase/optional/tracking_hourly.sql) separately as postgres. It sends a bearer-authenticated POST at minute seven of every hour. Verify Cron history, the HTTP response in pg_net and last successful checks in MQS. A queued HTTP request alone does not prove delivery. Disable with `cron.unschedule('mqs-ems-hourly')` and redeploy with the flag false.
+4. Routine updates skip archived numbers, non-EMS, closed rentals, delivered, withdrawn and returned-to-sender parcels. Manual single refresh can recheck terminal scans. Allow 30 seconds between successful checks of one parcel. A global three-second guard prevents bursts. Failures defer eligibility by 1, 2, 4 minutes up to 256 minutes. The next eligible manual or scheduled run retries. For throttling, wait at least 30 seconds or the indicated delay. Check credentials after authentication errors, and reload after stale edits.
+
+### Local verification
+
+Vitest uses PGlite and mocked fetch. Playwright uses controlled demo data and an isolated booking harness. To run on Windows against a completed local build, use `MQS_TEST_BUILD=true` and `PLAYWRIGHT_CHANNEL=chrome` with the existing E2E command. This uses localhost port 3100. The optional PostgreSQL concurrency test requires its own empty, disposable `MQS_TEST_DATABASE_URL`. Do not point it at an existing database.

@@ -13,6 +13,7 @@ import {
   ArrowUpRight,
   ShieldCheck,
   Table2,
+  Package,
 } from "lucide-react";
 import { signOut } from "@/app/actions";
 const navigation = [
@@ -20,6 +21,7 @@ const navigation = [
   { href: "/inventory", label: "กล้องและอุปกรณ์", icon: Camera },
   { href: "/dashboard", label: "ภาพรวมการเช่า", icon: ChartNoAxesCombined },
   { href: "/bookings", label: "ตารางคิว", icon: Table2 },
+  { href: "/tracking", label: "ติดตามพัสดุ", icon: Package },
   { href: "/export", label: "ส่งออกข้อมูล", icon: Download },
   { href: "/settings", label: "ตั้งค่าการจัดส่ง", icon: SlidersHorizontal },
 ];

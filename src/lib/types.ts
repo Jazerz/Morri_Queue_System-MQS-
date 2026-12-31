@@ -77,6 +77,7 @@ export type Booking = {
   booking_gadgets: { gadget_id: string; quantity: number }[];
 };
 export type BookingInput = {
+  shipments?: import("./tracking").ParcelInput[];
   return_appointment_time?: string | null;
   appointment_time?: string | null;
   id?: string;

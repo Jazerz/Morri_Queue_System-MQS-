@@ -131,12 +131,23 @@ test("overlapping cameras keep their rental start visible on the 15th", async ({
     fullPage: true,
   });
   // Reserving the lane must not intercept clicks on its empty date cells.
-  const emptyDate = startDate!.replace(/15$/, "12");
+  // Use the one-day rental, which has a free cell three days to either
+  // side. Pick the side in this same Monday–Sunday row, even across months.
+  const shortRental = page
+    .locator(
+      '.fc-daygrid-event.event-booked[title^="Canon PowerShot G7 X II · 02"] .camera-rental',
+    )
+    .first();
+  const weekday = new Date(startDate! + "T00:00:00Z").getUTCDay();
+  const emptyDate = startDate!.replace(
+    /15$/,
+    weekday >= 1 && weekday <= 3 ? "18" : "12",
+  );
+  await shortRental.scrollIntoViewIfNeeded();
   const emptyCell = await page
     .locator(`[data-date="${emptyDate}"]`)
     .boundingBox();
-  await target.first().scrollIntoViewIfNeeded();
-  const laneRect = (await target.first().boundingBox())!;
+  const laneRect = (await shortRental.boundingBox())!;
   await page.mouse.click(
     emptyCell!.x + emptyCell!.width / 2,
     laneRect.y + laneRect.height / 2,
@@ -338,6 +349,11 @@ test("unconfigured protected routes and APIs do not leak demo data", async ({
     "/api/export?format=csv&start=2026-10-01&end=2026-10-31",
   );
   expect(exported.status()).toBe(503);
+  const tracking = await request.post("/api/tracking", {
+    data: { action: "sync", id: null },
+  });
+  expect(tracking.status()).toBe(503);
+  expect((await request.post("/api/tracking/cron")).status()).toBe(401);
 });
 test("calendar rolls into new Bangkok month and year", async ({ page }) => {
   await page.clock.install({ time: new Date("2026-12-31T16:59:30Z") });

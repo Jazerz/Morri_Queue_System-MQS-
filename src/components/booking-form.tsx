@@ -19,6 +19,14 @@ import {
 } from "@/lib/booking-availability";
 import { Modal, Notice } from "./ui";
 import { bookingTableColumns } from "@/lib/booking-table";
+import { ShipmentPanel } from "./shipments";
+import {
+  directions,
+  isEMS,
+  barcodeSchema,
+  normalizeTracking,
+  type Direction,
+} from "@/lib/tracking";
 export function BookingForm({
   catalog,
   booking,
@@ -106,6 +114,50 @@ export function BookingForm({
     booking?.delivery_method_id === deliveryId
       ? booking.delivery_name
       : (method?.name ?? "");
+  const [numbers, setNumbers] = useState({ outbound: "", return: "" });
+  const ways = Object.keys(directions) as Direction[];
+  const existingEMS = booking && isEMS(booking.delivery_name);
+  const trackingSection =
+    isEMS(deliveryName) &&
+    (existingEMS ? (
+      <ShipmentPanel booking={booking} />
+    ) : (
+      <section className="ems-panel ems-stack">
+        <h2 className="ems-line">
+          <Package size={18} />
+          ข้อมูลติดตามพัสดุ
+        </h2>
+        <small>
+          ไม่บังคับ • บันทึกพร้อมคิวสำหรับกล้องที่เลือกทั้งหมด
+          แยกพัสดุได้หลังบันทึก
+        </small>
+        <div className="ems-pair">
+          {ways.map((way) => (
+            <label key={way}>
+              พัสดุ{directions[way]}
+              <input
+                aria-label={"เลขพัสดุ" + directions[way]}
+                placeholder="EX123456789TH"
+                value={numbers[way]}
+                maxLength={100}
+                onChange={(e) =>
+                  setNumbers({
+                    ...numbers,
+                    [way]: normalizeTracking(e.target.value),
+                  })
+                }
+              />
+              {numbers[way] &&
+                !barcodeSchema.safeParse(numbers[way]).success && (
+                  <span className="ems-error">
+                    กรุณากรอกเลข EMS 13 ตัว เช่น EX123456789TH
+                  </span>
+                )}
+            </label>
+          ))}
+        </div>
+      </section>
+    ));
   const showReturn =
     !!delivery &&
     supportsNextDayReturn({
@@ -222,7 +274,24 @@ export function BookingForm({
       setError("กรุณากรอกราคากล้องทุกตัว");
       return;
     }
+    const parcels =
+      isEMS(deliveryName) && !existingEMS
+        ? ways
+            .filter((d) => numbers[d])
+            .map((direction) => ({
+              direction,
+              tracking_number: numbers[direction],
+              unit_ids: selected,
+            }))
+        : [];
+    if (
+      parcels.some((p) => !barcodeSchema.safeParse(p.tracking_number).success)
+    ) {
+      setError("กรุณาตรวจสอบเลข EMS ทั้งขาไปและขากลับ");
+      return;
+    }
     const input: BookingInput = {
+      ...(parcels.length ? { shipments: parcels } : {}),
       id: booking?.id,
       expected_version: booking?.version,
       customer_name: customer,
@@ -490,6 +559,7 @@ export function BookingForm({
               </tbody>
             </table>
           </div>
+          {trackingSection}
           <div className="queue-entry-footer">
             <div className="button-row">
               <button
@@ -777,6 +847,7 @@ export function BookingForm({
                 </label>
               ))}
           </div>
+          {trackingSection}
           <div className="form-grid">
             <label>
               สถานะ

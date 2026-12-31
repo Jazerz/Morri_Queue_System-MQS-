@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parcelSchema } from "./tracking";
 import { rentalDays, validDate } from "./dates";
 const date = z.string().refine(validDate, "วันที่ไม่ถูกต้อง");
 export const priceSchema = z
@@ -12,6 +13,7 @@ export const priceSchema = z
   );
 export const bookingSchema = z
   .object({
+    shipments: z.array(parcelSchema).max(50).optional(),
     id: z.uuid().optional(),
     expected_version: z.number().int().positive().optional(),
     customer_name: z.string().trim().min(1, "กรุณากรอกชื่อลูกค้า").max(200),

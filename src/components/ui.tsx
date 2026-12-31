@@ -104,6 +104,7 @@ export function Modal({
         <button
           className="icon-button"
           aria-label="ปิดหน้าต่าง"
+          type="button"
           onClick={onClose}
         >
           <X size={20} />

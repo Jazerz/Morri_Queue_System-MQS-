@@ -154,3 +154,41 @@ export function demoBookings(): Booking[] {
     };
   });
 }
+
+export function demoShipments(
+  bookings: Booking[],
+): import("./tracking").Shipment[] {
+  const ems = bookings.filter((b) => b.delivery_name === "EMS");
+  return (["delivered", "in_transit", "delivery_failed"] as const).flatMap(
+    (status, i) => {
+      const b = ems[i];
+      if (!b) return [];
+      const at = b.start_date + "T09:30:00+07:00";
+      return [
+        {
+          id: id(811 + i),
+          booking_id: b.id,
+          direction: "outbound" as const,
+          revision: 1,
+          tracking_number: "EX12345678" + i + "TH",
+          tracking_status: status,
+          tracking_status_code: ["501", "201", "401"][i],
+          tracking_status_description: [
+            "นำจ่ายสำเร็จ",
+            "ออกจากที่ทำการ",
+            "นำจ่ายไม่สำเร็จ",
+          ][i],
+          latest_location: "ปณ.เชียงใหม่ (ตัวอย่าง)",
+          latest_event_at: at,
+          created_at: at,
+          last_checked_at: at,
+          archived_at: null,
+          sync_error: null,
+          shipment_units: b.booking_cameras.map((c) => ({
+            unit_id: c.unit_id,
+          })),
+        },
+      ];
+    },
+  );
+}

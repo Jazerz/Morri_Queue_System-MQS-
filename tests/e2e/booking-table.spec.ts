@@ -44,17 +44,20 @@ async function openIsolatedWorkspace(page: Page) {
   const statusWrites: { id: string; version: number; status: Status }[] = [];
   const noteWrites: { id: string; version: number; notes: string }[] = [];
   let rejectNotes = false;
-  await page.route(/\/test-(workspace|table)(\?.*)?$/, (route) =>
+  await page.route(/\/test-(workspace|table|tracking)(\?.*)?$/, (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: '<html lang="th"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/test-styles.css"></head><body><div id="root"></div><script src="/test-workspace.js"></script></body></html>',
+      body: '<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/test-styles.css"></head><body><div id="root"></div><script src="/test-workspace.js"></script></body></html>',
     }),
   );
   await page.route("**/test-styles.css", (route) =>
     route.fulfill({ contentType: "text/css", body: styles }),
   );
   await page.route("**/test-workspace.js", (route) =>
-    route.fulfill({ contentType: "text/javascript", body: harness }),
+    route.fulfill({
+      contentType: "text/javascript; charset=utf-8",
+      body: harness,
+    }),
   );
   await page.route("**/api/preparation", (route) =>
     route.fulfill({ json: { today: "2026-10-28", tasks: [] } }),
@@ -576,4 +579,130 @@ test("optional notes can be typed, saved, cleared and retried without losing a d
   await expect(
     page.getByRole("dialog").getByLabel("หมายเหตุ", { exact: false }),
   ).toHaveValue("หมายเหตุจากแอดมินอีกคน");
+});
+
+test("EMS form saves a barcode and the delivery column manages the independent return timeline", async ({
+  page,
+}) => {
+  const state = await openIsolatedWorkspace(page);
+  const shipments: Record<string, unknown>[] = [];
+  await page.route("**/api/tracking", async (route) => {
+    const command = route.request().postDataJSON();
+    if (command.action === "list")
+      return route.fulfill({ json: { shipments, configured: true } });
+    if (command.action === "save") {
+      shipments.push({
+        ...command.parcel,
+        id: "return",
+        revision: 1,
+        booking_id: command.target,
+        shipment_units: command.parcel.unit_ids.map((unit_id: string) => ({
+          unit_id,
+        })),
+        tracking_status: "pending_acceptance",
+      });
+      return route.fulfill({ json: { message: "บันทึกแล้ว" } });
+    }
+    if (command.action === "sync") {
+      expect(command.id).toBe("return");
+      shipments[0].tracking_status = "delivered";
+      return route.fulfill({ json: { message: "อัปเดตแล้ว" } });
+    }
+    return route.fulfill({
+      json: {
+        events: [
+          {
+            event_time: "2026-10-12T07:30:00Z",
+            status_code: "501",
+            status_description: "นำจ่ายสำเร็จ",
+            location: "ปณ.เชียงใหม่",
+          },
+        ],
+      },
+    });
+  });
+  await page
+    .getByRole("button", { name: "เพิ่มคิวในตาราง", exact: true })
+    .click();
+  const form = page.getByRole("form", { name: "เพิ่มคิวในตาราง" });
+  await form.getByLabel("ชื่อลูกค้า").fill("ลูกค้าสำหรับทดสอบ");
+  await form.getByLabel("เบอร์โทร").fill("0800000000");
+  await expect(form.getByText("ข้อมูลติดตามพัสดุ")).toHaveCount(0);
+  await form.getByLabel("วิธีส่ง").selectOption({ label: "EMS" });
+  await form.getByLabel("ที่อยู่ / จุดนัดรับ").fill("ทดสอบ");
+  await form
+    .getByLabel("กล้องที่ต้องการเช่า")
+    .selectOption(demoCatalog.units[0].id);
+  await form.getByLabel("เลขพัสดุขาไป").fill("ex 111 222 333 th");
+  await form.getByRole("button", { name: "บันทึกคิวในตาราง" }).click();
+  await expect(form).toHaveCount(0);
+  expect(
+    (state.bookings[0] as Booking & BookingInput).shipments?.[0]
+      .tracking_number,
+  ).toBe("EX111222333TH");
+  await page.getByRole("button", { name: "จัดการพัสดุ" }).click();
+  const dialog = page.getByRole("dialog", { name: /EMS/ });
+  await dialog.getByLabel("เลขพัสดุขากลับ").fill("ez123456789th");
+  await dialog.getByRole("button", { name: "บันทึกเลข" }).last().click();
+  await expect(dialog.getByText("รอรับเข้าระบบ")).toBeVisible();
+  await dialog.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
+  await page.getByRole("button", { name: "อัปเดตสถานะ", exact: true }).click();
+  await expect(page.locator(".ems-cell")).toContainText("นำจ่ายสำเร็จ");
+  await page.getByRole("button", { name: "EZ123456789TH" }).click();
+  await expect(page.getByRole("dialog")).toContainText("ปณ.เชียงใหม่");
+  await expect(page.getByRole("dialog")).toContainText("14:30");
+  expect(state.statusWrites).toHaveLength(0);
+});
+
+test("a delivered return still needs inspection before tomorrow's pickup", async ({
+  page,
+}) => {
+  await openIsolatedWorkspace(page);
+  await page.goto("/test-tracking");
+  await page.getByLabel("เฉพาะคิวเสี่ยง").check();
+  const row = page.locator(".ems-table tbody tr");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("พัสดุถึงร้านแล้ว รอตรวจรับ");
+  await expect(row).toContainText("คิว MQS-303");
+  await expect(row).toContainText("11:30");
+  await expect(row).toContainText("กำหนดส่งคืน");
+  await row.getByRole("button", { name: "แก้ไขพัสดุ" }).click();
+  const editor = page.getByRole("dialog", { name: /EMS/ });
+  await editor.getByRole("button", { name: "ดูประวัติพัสดุ" }).last().click();
+  const timeline = page.getByRole("dialog", { name: "ประวัติพัสดุขากลับ" });
+  await expect(timeline).toContainText("EA222222222TH");
+  await page.keyboard.press("Escape");
+  await expect(editor).toBeVisible();
+  await editor.getByRole("button", { name: /เพิ่มพัสดุขากลับ/ }).click();
+  const extra = editor.locator(".ems-editor").last();
+  await expect(extra.getByRole("checkbox")).not.toBeChecked();
+  await extra.getByRole("checkbox").check();
+  await expect(extra).toContainText("เลือกไว้ในพัสดุขากลับชิ้นอื่นแล้ว");
+});
+
+test("tracking dashboard searches and filters scans and shows exception reasons", async ({
+  page,
+}, info) => {
+  await page.goto("/demo/tracking");
+  await expect(
+    page.getByRole("heading", { name: "ติดตามพัสดุ", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".ems-metrics button")).toHaveCount(7);
+  await page.getByPlaceholder(/เลขพัสดุ ชื่อลูกค้า/).fill("ex123456782th");
+  await expect(page.locator(".ems-table tbody tr")).toHaveCount(1);
+  await expect(page.locator(".ems-table")).toContainText("ตรวจสอบเหตุขัดข้อง");
+  await page.getByLabel("ทิศทาง").selectOption("return");
+  await expect(page.getByText("ไม่พบรายการพัสดุ")).toBeVisible();
+  await page.getByRole("button", { name: "ล้างตัวกรอง" }).click();
+  await page.getByLabel("เฉพาะพัสดุมีปัญหา").check();
+  await expect(page.locator(".ems-table tbody tr")).toHaveCount(1);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "test-results/tracking-" + info.project.name + ".png",
+    fullPage: true,
+  });
 });

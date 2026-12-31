@@ -5,7 +5,8 @@ import { CatalogView } from "@/components/catalog-view";
 import { DashboardView } from "@/components/dashboard-view";
 import { ExportView } from "@/components/export-view";
 import { AdminsView } from "@/components/admins-view";
-import { demoCatalog, demoBookings } from "@/lib/demo";
+import { demoCatalog, demoBookings, demoShipments } from "@/lib/demo";
+import { TrackingDashboard } from "@/components/tracking-dashboard";
 import { validDate } from "@/lib/dates";
 export const dynamic = "force-dynamic";
 export default async function DemoPage({
@@ -23,6 +24,11 @@ export default async function DemoPage({
   const bookings = demoBookings();
   let content;
   switch (route) {
+    case "tracking":
+      content = (
+        <TrackingDashboard bookings={bookings} demo={demoShipments(bookings)} />
+      );
+      break;
     case "":
       content = (
         <CalendarView

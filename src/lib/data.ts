@@ -10,7 +10,7 @@ import type {
   Delivery,
 } from "./types";
 // Explicit paging prevents Supabase's default row limit silently truncating reports.
-async function pages<T>(
+export async function pages<T>(
   query: (
     from: number,
     to: number,

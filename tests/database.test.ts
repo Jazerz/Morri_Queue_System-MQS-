@@ -68,10 +68,16 @@ beforeAll(async () => {
     ),
   );
   returnAfter = await snapshot();
+  await db.exec(
+    "create role service_role bypassrls; grant usage on schema public to service_role;",
+  );
+  await db.exec(
+    await readFile("supabase/migrations/202612310001_ems_tracking.sql", "utf8"),
+  );
 }, 60000);
 beforeEach(async () => {
   await db.exec(
-    "truncate booking_cameras,booking_gadgets,bookings restart identity; update camera_units set active=true; update delivery_methods set active=true,days_before=case when name='EMS' then 2 else 0 end,days_after=case when name='EMS' then 2 else 0 end; update admin_members set active=true;",
+    "truncate shipment_events,shipment_units,booking_shipments,booking_cameras,booking_gadgets,bookings,tracking_control restart identity; insert into tracking_control default values; update camera_units set active=true; update delivery_methods set active=true,days_before=case when name='EMS' then 2 else 0 end,days_after=case when name='EMS' then 2 else 0 end; update admin_members set active=true;",
   );
 });
 afterAll(async () => {
@@ -720,5 +726,205 @@ describe("database authorization", () => {
     await expect(
       asUser("insert into gadgets(name) values('forbidden')", [], outsider),
     ).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+describe("EMS migration", () => {
+  const parcel = {
+    direction: "outbound",
+    tracking_number: "EX123456789TH",
+    unit_ids: [unitA, unitB],
+  };
+  const create = async (shipments = [parcel]) =>
+    (
+      await asUser<{ id: string }>(
+        "select save_booking_with_shipments($1) id",
+        [
+          JSON.stringify(
+            input({
+              shipments,
+              cameras: [
+                { unit_id: unitA, price: 400 },
+                { unit_id: unitB, price: 400 },
+              ],
+            }),
+          ),
+        ],
+      )
+    ).rows[0].id;
+  const edit = (id: string, p: unknown, user = admin2) =>
+    asUser("select save_shipment($1,1,$2)", [id, JSON.stringify(p)], user);
+  const claim = async (target: string | null = null, scheduled = false) =>
+    (
+      await asUser<{
+        batch: { lease: string; items: { id: string }[]; reason: string };
+      }>(
+        "select claim_tracking($1,$2,1000) batch",
+        [target, scheduled],
+        admin,
+        "service_role",
+      )
+    ).rows[0].batch;
+  const finish = (ticket: string, result: unknown) =>
+    asUser(
+      "select finish_tracking($1,$2,null,null,0)",
+      [ticket, JSON.stringify([result])],
+      admin,
+      "service_role",
+    );
+  const advance = () =>
+    db.exec(
+      "update tracking_control set available_at=now(); update booking_shipments set next_attempt_at=now()",
+    );
+  it("skips recent scheduled checks and stops routine polling for withdrawn, returned and closed parcels", async () => {
+    await create();
+    const first = await claim(null, true);
+    const id = first.items[0].id;
+    await finish(first.lease, { id, status: "not_found", events: [] });
+    await advance();
+    expect((await claim(null, true)).reason).toBe("empty");
+    await db.exec(
+      "update booking_shipments set last_checked_at=now()-interval '1 hour'",
+    );
+    const second = await claim(null, true);
+    expect(second.items).toHaveLength(1);
+    await finish(second.lease, { id, error: "timeout" });
+    await advance();
+    await db.exec("update booking_shipments set tracking_status_code='104'");
+    expect((await claim()).reason).toBe("empty");
+    await db.exec(
+      "update booking_shipments set tracking_status_code='203',tracking_status='returned_to_sender'",
+    );
+    expect((await claim()).reason).toBe("empty");
+    await db.exec(
+      "update booking_shipments set tracking_status_code='201',tracking_status='in_transit'; update bookings set status='returned'",
+    );
+    expect((await claim()).reason).toBe("empty");
+    await db.exec("update bookings set status='cancelled'");
+    expect((await claim(id)).reason).toBe("empty");
+  });
+  it("shares one lease across overlapping jobs and respects the provider's count and retry delay", async () => {
+    await create();
+    const claims = await Promise.all([claim(), claim()]);
+    const batch = claims.find((c) => c.lease)!;
+    expect(claims.filter((c) => c.reason === "busy")).toHaveLength(1);
+    const id = batch.items[0].id;
+    await asUser(
+      "select finish_tracking($1,$2,5,5,30)",
+      [batch.lease, JSON.stringify([{ id, error: "limit" }])],
+      admin,
+      "service_role",
+    );
+    expect((await claim()).reason).toBe("busy");
+    await db.exec("update tracking_control set available_at=now()");
+    expect((await claim()).reason).toBe("quota");
+    await db.exec("update tracking_control set quota_day=current_date-2");
+    expect((await claim()).reason).toBe("empty");
+    await advance();
+    expect((await claim()).items).toHaveLength(1);
+  });
+  it("saves shared and split parcels atomically and protects both reads and writes", async () => {
+    await expect(create([parcel, parcel])).rejects.toThrow();
+    expect((await asUser("select * from bookings")).rows).toHaveLength(0);
+    const id = await create();
+    const back = {
+      ...parcel,
+      direction: "return",
+      tracking_number: "EA123456789TH",
+      unit_ids: [unitA],
+    };
+    await edit(id, back);
+    await edit(id, {
+      ...back,
+      tracking_number: "EB123456789TH",
+      unit_ids: [unitB],
+    });
+    expect((await asUser("select * from shipment_units")).rows).toHaveLength(4);
+    expect(
+      (await asUser("select * from booking_shipments", [], outsider)).rows,
+    ).toHaveLength(0);
+    await expect(edit(id, parcel, outsider)).rejects.toThrow("ADMIN_REQUIRED");
+    await expect(edit(id, { ...parcel, unit_ids: [unitC] })).rejects.toThrow(
+      "INVALID_UNITS",
+    );
+    await expect(
+      asUser("update booking_shipments set tracking_status='delivered'"),
+    ).rejects.toThrow();
+    await expect(
+      asUser("select claim_tracking(null,false,1000)"),
+    ).rejects.toThrow();
+    await db.exec("update admin_members set active=false");
+    expect((await asUser("select * from shipment_units")).rows).toHaveLength(0);
+    await expect(edit(id, parcel)).rejects.toThrow("ADMIN_REQUIRED");
+  });
+  it("leases once, preserves latest events through downtime, stale scans, correction and delivery changes", async () => {
+    const bid = await create([{ ...parcel, direction: "return" }]);
+    const first = await claim();
+    expect((await claim()).reason).toBe("busy");
+    const id = first.items[0].id;
+    const event = {
+      event_time: "2026-12-25T08:00:00Z",
+      status_code: "501",
+      status_description: "สำเร็จ",
+      location: "กทม.",
+    };
+    const result = { id, events: [event, event], status: "delivered" };
+    await finish(first.lease, result);
+    await expect(finish(first.lease, result)).rejects.toThrow("STALE_LEASE");
+    await advance();
+    expect((await claim()).reason).toBe("empty");
+    await finish((await claim(id)).lease, {
+      id,
+      status: "in_transit",
+      events: [
+        { ...event, status_code: "201", event_time: "2026-12-24T07:00:00Z" },
+      ],
+    });
+    await advance();
+    await finish((await claim(id)).lease, { id, error: "timeout" });
+    expect(
+      (await asUser("select * from booking_shipments")).rows[0],
+    ).toMatchObject({
+      tracking_status: "delivered",
+      sync_error: "timeout",
+      last_checked_at: expect.anything(),
+    });
+    expect((await read(bid)).status).toBe("booked");
+    await advance();
+    const pending = await claim(id);
+    const correction = {
+      ...parcel,
+      direction: "return",
+      tracking_number: "EZ111111111TH",
+      id,
+      revision: 1,
+    };
+    await edit(bid, correction);
+    await expect(edit(bid, correction)).rejects.toThrow("STALE_VERSION");
+    await finish(pending.lease, result);
+    expect((await asUser("select * from shipment_events")).rows).toHaveLength(
+      2,
+    );
+    expect(
+      (await asUser("select * from shipment_events", [], outsider)).rows,
+    ).toHaveLength(0);
+    expect(
+      (
+        await asUser(
+          "select * from booking_shipments where archived_at is null",
+        )
+      ).rows[0],
+    ).toMatchObject({
+      latest_event_at: null,
+      tracking_status: "pending_acceptance",
+    });
+    await save(
+      input({ id: bid, expected_version: 1, delivery_method_id: pickup }),
+    );
+    await advance();
+    expect((await claim()).reason).toBe("empty");
+    expect((await asUser("select * from booking_shipments")).rows).toHaveLength(
+      2,
+    );
   });
 });
