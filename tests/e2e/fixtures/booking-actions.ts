@@ -6,6 +6,9 @@ import type {
 
 // Test-only transport: the production form still executes its validation and
 // availability checks; Playwright supplies an isolated booking API.
+export async function saveFinancial(): Promise<ActionResult> {
+  throw new Error("Financial writes are disabled in this booking fixture");
+}
 export async function saveBooking(input: BookingInput): Promise<ActionResult> {
   const response = await fetch("/test-booking-save", {
     method: "POST",

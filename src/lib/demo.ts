@@ -88,8 +88,9 @@ export const demoCatalog: Catalog = {
     },
   ],
 };
-export function demoBookings(): Booking[] {
-  const start = monthRange().start;
+export function demoBookings(today?: string): Booking[] {
+  const start = monthRange(today).start;
+  const previous = monthRange(addDays(start, -1)).start;
   const specs = [
     { day: start, len: 2, u: 0, d: 0, s: "returned" },
     { day: addDays(start, 3), len: 1, u: 2, d: 0, s: "returned" },
@@ -99,6 +100,8 @@ export function demoBookings(): Booking[] {
     { day: addDays(start, 14), len: 3, u: 0, d: 1, s: "booked" },
     { day: addDays(start, 14), len: 1, u: 1, d: 1, s: "booked" },
     { day: addDays(start, 16), len: 1, u: 3, d: 1, s: "booked" },
+    { day: previous, len: 2, u: 1, d: 0, s: "returned" },
+    { day: addDays(previous, 6), len: 1, u: 3, d: 0, s: "returned" },
   ] as const;
   return specs.map((s, i) => {
     const u = demoCatalog.units[s.u],
@@ -117,6 +120,8 @@ export function demoBookings(): Booking[] {
         "คุณฟ้า (ตัวอย่าง)",
         "คุณออม (ตัวอย่าง)",
         "คุณดาว (ตัวอย่าง)",
+        "คุณอิง (ตัวอย่าง)",
+        "คุณป่าน (ตัวอย่าง)",
       ][i],
       phone: "0800000000",
       address: "ที่อยู่ตัวอย่าง กรุงเทพฯ",

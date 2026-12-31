@@ -16,17 +16,126 @@ beforeAll(async () => {
   for (const migration of [
     "202610070001_mqs.sql",
     "202610070002_admin_owner.sql",
+    "202612310002_financial.sql",
   ]) {
     await db.exec(await readFile(`supabase/migrations/${migration}`, "utf8"));
   }
   await db.exec(`insert into auth.users values ('${owner}','owner@example.com'),('${admin}','admin@example.com'),('${outsider}','new@example.com');
     insert into admin_members values ('${owner}','Owner',true,'owner'),('${admin}','Admin',true,'admin');
     insert into camera_models(name) values('Canon');`);
+  await db.exec(
+    "insert into camera_units(model_id,code,number,color) select id,'CAN01','01','ดำ' from camera_models",
+  );
 }, 60000);
 beforeEach(async () => {
   await db.exec(
     `delete from admin_members where user_id='${outsider}'; update admin_members set active=true;`,
   );
+});
+it("enforces owner-only financial access, including direct requests and inactive owners", async () => {
+  for (const table of ["expense_categories", "expenses", "lost_demands"]) {
+    const sql = "select * from " + table;
+    await expect(asUser(sql, [], "", "anon")).rejects.toThrow();
+    for (const user of [admin, outsider, ""]) {
+      expect((await asUser(sql, [], user)).rows).toEqual([]);
+      await expect(
+        asUser("insert into " + table + " default values", [], user),
+      ).rejects.toThrow(/row-level security/);
+    }
+    await expect(asUser("delete from " + table)).rejects.toThrow();
+  }
+  expect((await asUser("select * from expense_categories")).rows).toHaveLength(
+    10,
+  );
+  await db.exec(
+    `update admin_members set active=false where user_id='${owner}'`,
+  );
+  expect((await asUser("select * from expense_categories")).rows).toEqual([]);
+});
+it("creates, edits, attributes and voids expenses while retaining inactive units and categories", async () => {
+  const category = (
+    await asUser(
+      "insert into expense_categories(name) values('test') returning id",
+    )
+  ).rows[0] as { id: string };
+  const unit = "(select id from camera_units limit 1)";
+  const insert =
+    "insert into expenses(category_id,title,amount,expense_type,camera_unit_id,expense_date) values($1,'test',$2,$3,$4,current_date) returning *";
+  const camera = (await asUser("select id from camera_units")).rows[0] as {
+    id: string;
+  };
+  for (const args of [
+    [-1, "general", null],
+    [0, "general", null],
+    [1.234, "general", null],
+    [1, "camera", null],
+    [1, "general", camera.id],
+  ]) {
+    await expect(asUser(insert, [category.id, ...args])).rejects.toThrow();
+  }
+  await asUser(insert, [category.id, 99.99, "general", null]);
+  const row = (await asUser(insert, [category.id, 100, "camera", camera.id]))
+    .rows[0] as { id: string; created_at: Date };
+  await expect(
+    asUser("insert into expenses select * from expenses where id=$1", [row.id]),
+  ).rejects.toThrow(/duplicate/);
+  await asUser(
+    "update expense_categories set name='renamed',active=false where id=$1",
+    [category.id],
+  );
+  await expect(
+    asUser(insert, [category.id, 1, "general", null]),
+  ).rejects.toThrow("INVALID_CATEGORY");
+  await asUser("update camera_units set active=false where id=" + unit);
+  const edited = await asUser(
+    "update expenses set amount=33.33,created_by=$2,updated_by=$2 where id=$1 returning *",
+    [row.id, admin],
+  );
+  expect(edited.rows[0]).toMatchObject({
+    created_at: row.created_at,
+    created_by: owner,
+    updated_by: owner,
+    camera_unit_id: camera.id,
+    amount: "33.33",
+  });
+  expect(
+    (
+      await asUser(
+        "update expenses set voided_at=now() where id=$1 returning voided_by",
+        [row.id],
+      )
+    ).rows[0],
+  ).toEqual({ voided_by: owner });
+  await expect(
+    asUser("update expenses set voided_at=null where id=$1", [row.id]),
+  ).rejects.toThrow("ALREADY_VOIDED");
+});
+it("missed inquiries are editable, never reserve cameras and cannot be submitted twice", async () => {
+  const insert =
+    "insert into lost_demands(id,inquiry_date,requested_model_name,rental_start_date,rental_end_date,requested_quantity,reason,estimated_amount) values($1,current_date,'Other',current_date,current_date+$2::int,$3,'missing',$4) returning *";
+  for (const args of [
+    [-1, 1, null],
+    [1, 0, null],
+    [1, 1, -1],
+  ])
+    await expect(asUser(insert, [owner, ...args])).rejects.toThrow();
+  await asUser(insert, [owner, 1, 1, null]);
+  await expect(asUser(insert, [owner, 1, 1, null])).rejects.toThrow(
+    /duplicate/,
+  );
+  await asUser(
+    "update lost_demands set camera_model_id=(select id from camera_models), requested_model_name=null,estimated_amount=200,reason='busy'",
+  );
+  expect((await asUser("select * from booking_cameras")).rows).toEqual([]);
+  expect((await asUser("select * from bookings")).rows).toEqual([]);
+  expect(
+    (await asUser("update lost_demands set voided_at=now() returning *"))
+      .rows[0],
+  ).toMatchObject({
+    voided_by: owner,
+    reason: "busy",
+    estimated_amount: "200",
+  });
 });
 afterAll(async () => {
   await db?.close();

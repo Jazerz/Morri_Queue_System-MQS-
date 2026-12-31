@@ -42,6 +42,7 @@ import { occupiedInterval } from "@/lib/booking-availability";
 import { cameraWeekRows, type CameraPeriod } from "@/lib/calendar-layout";
 import { changeStatus, saveBookingNotes } from "@/app/actions";
 export function CalendarView({
+  initialBooking,
   catalog,
   demoBookings,
   presentation = "calendar",
@@ -49,6 +50,7 @@ export function CalendarView({
   calendarHref = "/",
 }: {
   catalog: Catalog;
+  initialBooking?: Booking;
   demoBookings?: Booking[];
   presentation?: "calendar" | "table";
   initialDate?: string;
@@ -71,7 +73,7 @@ export function CalendarView({
   const [editor, setEditor] = useState<{
     booking?: Booking;
     date?: string;
-  } | null>(null);
+  } | null>(initialBooking ? { booking: initialBooking } : null);
   const [opening, setOpening] = useState(false);
   const [statusError, setStatusError] = useState("");
   useEffect(() => {

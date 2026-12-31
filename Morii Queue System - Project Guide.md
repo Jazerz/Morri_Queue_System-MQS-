@@ -42,7 +42,7 @@ The interface is in Thai, prices are in Thai baht, and operational dates and app
 4. **Return appointments matter.** For eligible pickup/messenger bookings, the return date is the day after the final rental day. Rebooking that camera on the return day requires the previous return time and the next pickup time.
 5. **The database makes the final availability decision.** An apparently free camera can become unavailable while another administrator is booking it. A booking containing several cameras saves completely or fails completely.
 6. **Statuses are manual.** Marking preparation complete does not mark a booking dispatched or returned. Administrators must update rental status themselves.
-7. **Reports use rental start dates.** A booking is included when its start date is inside the selected range, even if some of its rental days are in another month.
+7. **Rental activity and exports use rental start dates.** Financial uses elapsed service days, expense dates and inquiry dates. See the [owner guide](README.md#financial-สำหรับเจ้าของร้าน).
 8. **Historical values are saved with bookings.** Changing catalog prices, camera names, or delivery settings does not automatically rewrite old booking records.
 
 ## 2. Main screens
@@ -52,6 +52,7 @@ The interface is in Thai, prices are in Thai baht, and operational dates and app
 | Calendar — ปฏิทินคิว | `/` | View bookings, check availability, add/edit bookings, and see today's/tomorrow's preparation tasks. |
 | Cameras and accessories — กล้องและอุปกรณ์ | `/inventory` | Manage camera models, individual units, rental rates, and accessories. |
 | Rental overview — ภาพรวมการเช่า | `/dashboard` | Compare actual rentals, advance bookings, models, and individual camera usage. |
+| Financial | `/financial` | Owners can review shop results, record expenses, compare physical cameras and track unfulfilled inquiries. |
 | Shipment tracking — ติดตามพัสดุ | `/tracking` | Monitor active EMS parcels, review exceptions and identify cameras due for another handover. |
 | Export — ส่งออกข้อมูล | `/export` | Download filtered XLSX or CSV records. |
 | Delivery settings — ตั้งค่าการจัดส่ง | `/settings` | Manage delivery methods, buffer days, and address requirements. |
@@ -161,7 +162,7 @@ Each booking has a version number. If someone else changes it before you save, t
 
 ## 5. Access and account management
 
-There are two roles: **owner** and **admin**. Both manage rental operations and catalog settings. Only the owner manages administrator access.
+The **owner** and **admin** roles both manage rental operations and catalog settings. Only the owner manages administrator access and Financial. The booking forms offer owners a separate inquiry form when a model is unavailable. Closing the form leaves the booking draft intact.
 
 Access requires both a valid Supabase Auth account and an active row in `admin_members`. Public signup should be disabled. Deactivating an administrator blocks subsequent protected reads/writes even if their session still exists. The app cannot deactivate an owner or change owner roles; those changes require Supabase SQL administration.
 
@@ -208,6 +209,7 @@ For a new database, apply migrations in this order:
 3. `202610100001_camera_preparation.sql` — pickup appointment times and preparation tracking.
 4. `202610110001_return_appointment.sql` — return times and consecutive booking checks.
 5. `202612310001_ems_tracking.sql` — parcel assignments, immutable scan history, polling controls and RPCs.
+6. `202612310002_financial.sql` — owner-only expenses, categories and missed demand. Requires the base schema and owner function. The EMS upgrade is independent.
 
 Use the SQL Editor or the Supabase migration workflow. For an existing database, apply only pending migrations; do not replay the initial schema. Older bookings without return times need those times entered before scheduling consecutive pickup/messenger rentals on their return day.
 
@@ -274,11 +276,18 @@ This is refresh-based synchronization, not a Supabase Realtime subscription. Dat
 | `delivery_methods` | Delivery rules, buffer days, and address requirements. |
 | `bookings` | Customer, dates, saved delivery rules, appointments, status, version, and audit fields. |
 | `booking_cameras` | Reserved units, saved camera details/prices, blocked dates, and preparation flags. |
+| `expense_categories` | Ten initial categories. Deactivate a category to retain its history. |
+| `expenses` | General or single-unit costs. Only active records contribute to totals. |
+| `lost_demands` | Inquiries by date with a catalog model or custom name, reason, quantity, requested dates and optional total estimate. |
 | `booking_gadgets` | Accessory quantities for each booking. |
 
 There is no separate customer table in the current schema; customer contact details are stored on bookings. Rental days use PostgreSQL `date`, appointment times use local `time without time zone`, and audit timestamps use `timestamptz`.
 
 ### Safeguards that matter when changing code
+
+- `src/lib/financial/data.ts` reads paged assignments overlapping the service window using the owner's session. The report omits customer details. Keep `requireOwner` on the page and action, and `is_owner()` policies on all three tables. The audit trigger stamps users and timestamps. Repeated creates reuse the form's UUID. Voids are final.
+- `src/lib/financial/revenue.ts` splits each dispatched or returned unit price into integer satang over inclusive service days, assigning spare satang to earlier days before clipping at today in Bangkok and the selected window. Exclude cancelled assignments and all buffers. The current booking version determines historical results.
+- Shop profit deducts all expenses once. Unit profit deducts only that unit's expenses. Unknown estimates stay blank. Missed inquiries have no effect on availability or earnings. Test the temporary demo at `/demo/financial` and verify real permissions against a separate preview database before release.
 
 - **Row Level Security (RLS)** restricts database access to authorized users.
 - Booking tables do not accept direct client writes. Use `save_booking`, `set_booking_status`, and `set_camera_preparation` rather than bypassing their checks.

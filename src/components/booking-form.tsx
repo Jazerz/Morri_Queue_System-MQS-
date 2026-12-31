@@ -1,5 +1,7 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { FinancialAccess } from "./financial/access";
+import { DemandForm, type RequestSeed } from "./financial/demand-form";
 import { Camera, Check, Package, Truck, UserRound } from "lucide-react";
 import type { Booking, BookingInput, Catalog, Status } from "@/lib/types";
 import { statuses } from "@/lib/types";
@@ -329,11 +331,66 @@ export function BookingForm({
       setPending(false);
     }
   }
+  const owner = useContext(FinancialAccess);
+  const [request, setRequest] = useState<RequestSeed>();
+  const [recorded, setRecorded] = useState(false);
+  const unavailable =
+    owner && range && !checking && !availabilityError && status !== "cancelled"
+      ? catalog.models.flatMap((model) => {
+          if (
+            !model.active ||
+            (layout === "table" &&
+              initialModelId &&
+              model.id !== initialModelId)
+          )
+            return [];
+          const units = availableUnits.filter((u) => u.model_id === model.id);
+          const quantity = Math.max(
+            1,
+            units.filter((u) => selected.includes(u.id)).length,
+          );
+          if (units.filter((u) => !conflicts.has(u.id)).length >= quantity)
+            return [];
+          return [
+            <div key={model.id} className="fin-shortage">
+              {model.name} · กล้องว่างไม่เพียงพอ
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  setRecorded(false);
+                  setRequest({ model: model.id, start, end, quantity });
+                }}
+              >
+                บันทึกโอกาสที่พลาดไป
+              </button>
+            </div>,
+          ];
+        })
+      : [];
+  const shortcut = (
+    <>
+      {unavailable}
+      {recorded && <Notice kind="success">บันทึกโอกาสที่พลาดไปแล้ว</Notice>}
+    </>
+  );
+  const demand = request && owner && (
+    <DemandForm
+      catalog={catalog}
+      seed={request}
+      demo={!!demoBookings}
+      onClose={() => setRequest(undefined)}
+      onSaved={() => {
+        setRequest(undefined);
+        setRecorded(true);
+      }}
+    />
+  );
   if (layout === "table") {
     const units = availableUnits.filter(
       (u) => !initialModelId || u.model_id === initialModelId,
     );
-    return (
+    const tableForm = (
       <form
         onSubmit={submit}
         className="queue-entry"
@@ -559,6 +616,7 @@ export function BookingForm({
               </tbody>
             </table>
           </div>
+          {shortcut}
           {trackingSection}
           <div className="queue-entry-footer">
             <div className="button-row">
@@ -598,8 +656,14 @@ export function BookingForm({
         )}
       </form>
     );
+    return (
+      <>
+        {tableForm}
+        {demand}
+      </>
+    );
   }
-  return (
+  const bookingModal = (
     <Modal
       title={
         booking
@@ -760,6 +824,7 @@ export function BookingForm({
               ยังไม่มีกล้องที่เปิดใช้งาน กรุณาเพิ่มรุ่นและกล้องก่อน
             </Notice>
           )}
+          {shortcut}
           <div className="camera-picker">
             {availableUnits.map((u) => {
               const model = catalog.models.find((m) => m.id === u.model_id),
@@ -930,5 +995,11 @@ export function BookingForm({
         </div>
       </form>
     </Modal>
+  );
+  return (
+    <>
+      {bookingModal}
+      {demand}
+    </>
   );
 }

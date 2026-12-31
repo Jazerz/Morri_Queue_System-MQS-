@@ -341,6 +341,9 @@ test("unconfigured protected routes and APIs do not leak demo data", async ({
 }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
+  await page.goto("/financial?tab=expenses");
+  await expect(page).toHaveURL(/\/setup$/);
+  await expect(page.locator(".financial")).toHaveCount(0);
   const bookings = await request.get(
     "/api/bookings?start=2026-10-01&end=2026-10-31",
   );

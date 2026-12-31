@@ -13,12 +13,15 @@ import {
   ShieldCheck,
   Table2,
   Package,
+  WalletCards,
 } from "lucide-react";
+import { FinancialAccess } from "./financial/access";
 import { signOut } from "@/app/actions";
 const navigation = [
   { href: "/", label: "ปฏิทินคิว", icon: CalendarDays },
   { href: "/inventory", label: "กล้องและอุปกรณ์", icon: Camera },
   { href: "/dashboard", label: "ภาพรวมการเช่า", icon: ChartNoAxesCombined },
+  { href: "/financial", label: "Financial", icon: WalletCards, owner: true },
   { href: "/bookings", label: "ตารางคิว", icon: Table2 },
   { href: "/tracking", label: "ติดตามพัสดุ", icon: Package },
   { href: "/export", label: "ส่งออกข้อมูล", icon: Download },
@@ -63,7 +66,7 @@ export function Shell({
         <div className="nav-caption">WORKSPACE</div>
         <nav>
           {[
-            ...navigation,
+            ...navigation.filter((n) => !n.owner || isOwner),
             ...(isOwner
               ? [{ href: "/admins", label: "จัดการแอดมิน", icon: ShieldCheck }]
               : []),
@@ -130,7 +133,11 @@ export function Shell({
             </Link>
           </div>
         )}
-        <main className="main-content">{children}</main>
+        <main className="main-content">
+          <FinancialAccess.Provider value={isOwner}>
+            {children}
+          </FinancialAccess.Provider>
+        </main>
         <footer className="app-footer">
           <span>MORII QUEUE SYSTEM</span>
           <span>จัดการทุกคิว ด้วยความใส่ใจ</span>

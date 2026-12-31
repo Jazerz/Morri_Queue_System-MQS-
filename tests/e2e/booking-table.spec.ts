@@ -27,6 +27,9 @@ test.beforeAll(async () => {
     jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
     alias: {
+      "@/app/financial-actions": path.resolve(
+        "tests/e2e/fixtures/booking-actions.ts",
+      ),
       "@/app/actions": path.resolve("tests/e2e/fixtures/booking-actions.ts"),
     },
   });
@@ -212,12 +215,13 @@ async function openIsolatedWorkspace(page: Page) {
   };
 }
 
-test("left menu opens the table after dashboard with model tabs, scrolling and calendar links", async ({
+test("owner menu places Financial between dashboard and the table with model tabs, scrolling and calendar links", async ({
   page,
 }, testInfo) => {
   await page.goto("/demo");
   const links = await page.locator(".sidebar nav .nav-link").allTextContents();
-  expect(links.indexOf("ตารางคิว")).toBe(links.indexOf("ภาพรวมการเช่า") + 1);
+  expect(links.indexOf("Financial")).toBe(links.indexOf("ภาพรวมการเช่า") + 1);
+  expect(links.indexOf("ตารางคิว")).toBe(links.indexOf("Financial") + 1);
   await expect(page.locator(".queue-sidebar-toggle")).toHaveCount(0);
   await page.getByRole("link", { name: "ตารางคิว", exact: true }).click();
   await expect(page).toHaveURL(/\/demo\/bookings$/);
