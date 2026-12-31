@@ -669,8 +669,16 @@ test("a delivered return still needs inspection before tomorrow's pickup", async
   await row.getByRole("button", { name: "แก้ไขพัสดุ" }).click();
   const editor = page.getByRole("dialog", { name: /EMS/ });
   await editor.getByRole("button", { name: "ดูประวัติพัสดุ" }).last().click();
-  const timeline = page.getByRole("dialog", { name: "ประวัติพัสดุขากลับ" });
+  const timeline = page.getByRole("dialog", {
+    name: "รายละเอียดการส่ง • ขากลับ",
+  });
   await expect(timeline).toContainText("EA222222222TH");
+  await expect(timeline).toContainText("ร้าน Morii");
+  await expect(timeline).toContainText("ที่อยู่ร้านตัวอย่าง กรุงเทพฯ");
+  await expect(timeline).not.toContainText("ที่อยู่ตัวอย่าง กรุงเทพฯ");
+  await expect(timeline.locator('[aria-current="step"]')).toHaveText(
+    "นำจ่ายสำเร็จ",
+  );
   await page.keyboard.press("Escape");
   await expect(editor).toBeVisible();
   await editor.getByRole("button", { name: /เพิ่มพัสดุขากลับ/ }).click();
@@ -699,13 +707,44 @@ test("tracking dashboard searches and filters scans and shows exception reasons"
     "นำจ่ายไม่สำเร็จ",
     "ไม่พบข้อมูล",
   ]);
+  await status.selectOption({ label: "ยังไม่มีเลขพัสดุ" });
+  await page.getByLabel("ทิศทาง").selectOption("outbound");
+  await page.getByRole("button", { name: "ดูรายละเอียดการส่ง" }).click();
+  const pending = page.getByRole("dialog");
+  await expect(pending).toContainText("คุณดาว");
+  await expect(pending).toContainText("ที่อยู่ตัวอย่าง กรุงเทพฯ");
+  await expect(pending.locator(".ems-progress .reached")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByLabel("ทิศทาง").selectOption("");
   await status.selectOption({ label: "ระหว่างการขนส่ง" });
   await expect(page.locator(".ems-table tbody tr")).toHaveCount(1);
   await expect(page.locator(".ems-table")).toContainText("EX123456781TH");
+  await expect(page.locator(".ems-table")).toContainText("ผู้รับ คุณฟ้า");
+  await page.getByRole("button", { name: "ดูรายละเอียดการส่ง" }).click();
+  const details = page.getByRole("dialog", { name: "รายละเอียดการส่ง • ขาไป" });
+  await expect(details).toContainText("คุณฟ้า");
+  await expect(details).toContainText("ที่อยู่ตัวอย่าง กรุงเทพฯ");
+  await expect(details.locator(".ems-progress li")).toHaveCount(4);
+  await expect(details.locator('[aria-current="step"]')).toHaveText(
+    "ระหว่างขนส่ง",
+  );
+  await expect(details.locator(".ems-progress .reached")).toHaveCount(2);
+  expect(await details.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await page.screenshot({
+    path: "test-results/delivery-" + info.project.name + ".png",
+  });
+  await page.keyboard.press("Escape");
   await status.selectOption({ label: "ทุกสถานะ" });
   await page.getByPlaceholder(/เลขพัสดุ ชื่อลูกค้า/).fill("ex123456782th");
   await expect(page.locator(".ems-table tbody tr")).toHaveCount(1);
   await expect(page.locator(".ems-table")).toContainText("ตรวจสอบเหตุขัดข้อง");
+  await page.getByRole("button", { name: "ดูรายละเอียดการส่ง" }).click();
+  await expect(details.locator('[aria-current="step"]')).toHaveText(
+    "นำจ่ายไม่สำเร็จ",
+  );
+  await page.keyboard.press("Escape");
   await page.getByLabel("ทิศทาง").selectOption("return");
   await expect(page.getByText("ไม่พบรายการพัสดุ")).toBeVisible();
   await page.getByRole("button", { name: "ล้างตัวกรอง" }).click();

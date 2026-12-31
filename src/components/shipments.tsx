@@ -25,6 +25,7 @@ import {
   type ParcelInput,
 } from "@/lib/tracking";
 import { Modal, Notice } from "./ui";
+import { DeliveryOverview } from "./delivery-overview";
 
 type Result = {
   message?: string;
@@ -49,6 +50,7 @@ async function request(body: unknown, signal?: AbortSignal): Promise<Result> {
     return { error: "โหลดข้อมูลพัสดุไม่ได้ กรุณาลองใหม่" };
   }
 }
+type TrackingTarget = Shipment | Pick<Shipment, "booking_id" | "direction">;
 type TrackingState = {
   shipments: Shipment[];
   loading: boolean;
@@ -57,7 +59,7 @@ type TrackingState = {
   busy: boolean;
   feedback: Result;
   reload: () => void;
-  history: (s: Shipment) => void;
+  details: (target: TrackingTarget) => void;
   manage: (b: TrackingBooking) => void;
   copy: (s: Shipment) => void;
   save: (b: TrackingBooking, p: ParcelInput) => Promise<boolean>;
@@ -73,11 +75,13 @@ export function TrackingProvider({
   children,
   demo,
   refreshKey,
+  returnAddress,
 }: {
   bookings: TrackingBooking[];
   children: ReactNode;
   demo?: Shipment[];
   refreshKey?: number;
+  returnAddress?: string;
 }) {
   const ids = [
     ...new Set(bookings.filter((b) => isEMS(b.delivery_name)).map((b) => b.id)),
@@ -91,7 +95,12 @@ export function TrackingProvider({
   const [revision, setRevision] = useState(0),
     [busy, setBusy] = useState(false),
     [feedback, setFeedback] = useState<Result>({});
-  const [open, setOpen] = useState<Shipment>();
+  const [open, setOpen] = useState<TrackingTarget>();
+  const selected =
+    open && "id" in open
+      ? ((demo ?? shipments).find((s) => s.id === open.id) ?? open)
+      : undefined;
+  const booking = open && bookings.find((b) => b.id === open.booking_id);
   const [editing, setEditing] = useState<TrackingBooking>();
   const lock = useRef(false);
   const reload = useCallback(() => setRevision((n) => n + 1), []);
@@ -161,7 +170,7 @@ export function TrackingProvider({
     busy,
     feedback,
     reload,
-    history: setOpen,
+    details: setOpen,
     manage: setEditing,
     copy,
     demo,
@@ -188,12 +197,37 @@ export function TrackingProvider({
           <Feedback />
         </div>
       )}
-      {open && (
-        <Timeline
-          shipment={(demo ?? shipments).find((s) => s.id === open.id) ?? open}
-          revision={revision}
-          close={() => setOpen(undefined)}
-        />
+      {open && booking && (
+        <Modal
+          title={"รายละเอียดการส่ง • " + directions[open.direction]}
+          onClose={() => setOpen(undefined)}
+        >
+          <div className="form-body ems-stack">
+            <div className="ems-line">
+              {selected && (
+                <>
+                  <strong>{selected.tracking_number}</strong>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="คัดลอกเลขพัสดุ"
+                    onClick={() => copy(selected)}
+                  >
+                    <Copy size={16} />
+                  </button>
+                </>
+              )}
+              <ShipmentBadge shipment={selected} />
+            </div>
+            <DeliveryOverview
+              booking={booking}
+              direction={open.direction}
+              shipment={selected}
+              returnAddress={returnAddress}
+            />
+            {selected && <Timeline shipment={selected} revision={revision} />}
+          </div>
+        </Modal>
       )}
     </Context.Provider>
   );
@@ -257,7 +291,7 @@ export function ShipmentActions({ shipment: s }: { shipment: Shipment }) {
         className="icon-button"
         title="ดูประวัติพัสดุ"
         aria-label="ดูประวัติพัสดุ"
-        onClick={() => t.history(s)}
+        onClick={() => t.details(s)}
       >
         <History size={16} />
       </button>
@@ -265,23 +299,21 @@ export function ShipmentActions({ shipment: s }: { shipment: Shipment }) {
   );
 }
 export function Barcode({ shipment: s }: { shipment: Shipment }) {
-  const { history } = useTracking();
+  const { details } = useTracking();
   return (
-    <button className="ems-number" type="button" onClick={() => history(s)}>
+    <button className="ems-number" type="button" onClick={() => details(s)}>
       {s.tracking_number}
     </button>
   );
 }
 function Timeline({
   shipment: s,
-  close,
   revision,
 }: {
   shipment: Shipment;
-  close: () => void;
   revision: number;
 }) {
-  const { demo, sync, busy, copy, reload } = useTracking();
+  const { demo, sync, busy, reload } = useTracking();
   const [result, setResult] = useState<Result>();
   useEffect(() => {
     const ctrl = new AbortController();
@@ -315,20 +347,8 @@ function Timeline({
     demo,
   ]);
   return (
-    <Modal title={"ประวัติพัสดุ" + directions[s.direction]} onClose={close}>
-      <div className="form-body ems-stack">
-        <div className="ems-line">
-          <strong>{s.tracking_number}</strong>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="คัดลอกเลขพัสดุ"
-            onClick={() => copy(s)}
-          >
-            <Copy size={16} />
-          </button>
-          <ShipmentBadge shipment={s} />
-        </div>
+    <>
+      <div className="ems-line ems-sync">
         <small>ซิงก์สำเร็จล่าสุด {thaiStamp(s.last_checked_at)}</small>
         {s.archived_at ? (
           <Notice>เลขเดิมก่อนแก้ไข</Notice>
@@ -343,34 +363,35 @@ function Timeline({
             {busy ? "กำลังอัปเดต…" : "อัปเดตสถานะ"}
           </button>
         )}
-        <Feedback />
-        {s.sync_error && <Notice kind="error">{s.sync_error}</Notice>}
-        {!result ? (
-          <p role="status">กำลังโหลดประวัติ…</p>
-        ) : result.error ? (
-          <Notice kind="error">
-            {result.error}{" "}
-            <button className="text-button" type="button" onClick={reload}>
-              ลองใหม่
-            </button>
-          </Notice>
-        ) : !result.events?.length ? (
-          <p>ยังไม่มีประวัติการติดตาม</p>
-        ) : (
-          <ol className="ems-timeline">
-            {result.events.map((e) => (
-              <li key={JSON.stringify(e)}>
-                <time dateTime={e.event_time}>{thaiStamp(e.event_time)}</time>
-                <strong>
-                  {e.status_description} · {e.status_code}
-                </strong>
-                <span>{e.location || "—"}</span>
-              </li>
-            ))}
-          </ol>
-        )}
       </div>
-    </Modal>
+      <Feedback />
+      {s.sync_error && <Notice kind="error">{s.sync_error}</Notice>}
+      <h3>ประวัติพัสดุ{directions[s.direction]}</h3>
+      {!result ? (
+        <p role="status">กำลังโหลดประวัติ…</p>
+      ) : result.error ? (
+        <Notice kind="error">
+          {result.error}{" "}
+          <button className="text-button" type="button" onClick={reload}>
+            ลองใหม่
+          </button>
+        </Notice>
+      ) : !result.events?.length ? (
+        <p>ยังไม่มีประวัติการติดตาม</p>
+      ) : (
+        <ol className="ems-timeline">
+          {result.events.map((e) => (
+            <li key={JSON.stringify(e)}>
+              <time dateTime={e.event_time}>{thaiStamp(e.event_time)}</time>
+              <strong>
+                {e.status_description} · {e.status_code}
+              </strong>
+              <span>{e.location || "—"}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
   );
 }
 type EditorProps = {

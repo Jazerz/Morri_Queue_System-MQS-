@@ -24,6 +24,7 @@ import {
 import {
   directions,
   deliveredMessage,
+  recipientName,
   statusLabels,
   thaiStamp,
   isEMS,
@@ -41,7 +42,11 @@ import {
   returnPostingDay,
 } from "@/lib/tracking-dashboard";
 import { thaiDate } from "@/lib/dates";
-type Props = { bookings: TrackingBooking[]; demo?: Shipment[] };
+type Props = {
+  bookings: TrackingBooking[];
+  demo?: Shipment[];
+  returnAddress?: string;
+};
 const icons = [
   Clock3,
   Truck,
@@ -71,9 +76,17 @@ const defaults = {
   problem: false,
   risk: false,
 };
-export function TrackingDashboard({ bookings, demo }: Props) {
+export function TrackingDashboard({
+  bookings,
+  demo,
+  returnAddress = demo ? "ที่อยู่ร้านตัวอย่าง กรุงเทพฯ" : "",
+}: Props) {
   return (
-    <TrackingProvider bookings={bookings} demo={demo}>
+    <TrackingProvider
+      bookings={bookings}
+      demo={demo}
+      returnAddress={returnAddress}
+    >
       <Dashboard bookings={bookings} />
     </TrackingProvider>
   );
@@ -103,6 +116,7 @@ function Dashboard({ bookings }: Props) {
       (metric < 0 || matchesMetric(row, metric)) &&
       (!q ||
         b.customer_name.toLowerCase().includes(q) ||
+        recipientName(b, direction).toLowerCase().includes(q) ||
         ("mqs-" + b.reference).includes(q) ||
         ("mqs-" + String(b.reference).padStart(5, "0")).includes(q) ||
         s?.tracking_number.includes(normalizeTracking(q))) &&
@@ -282,7 +296,7 @@ function Dashboard({ bookings }: Props) {
                 <thead>
                   <tr>
                     {[
-                      "คิว / ลูกค้า",
+                      "คิว / ผู้รับ",
                       "กล้อง / ตัวที่",
                       "วันเช่าและส่งคืน",
                       "พัสดุ",
@@ -301,8 +315,23 @@ function Dashboard({ bookings }: Props) {
                       <tr key={s?.id ?? b.id + direction}>
                         <td>
                           <strong>MQS-{b.reference}</strong>
-                          <br />
-                          {b.customer_name}
+                          <div>ผู้รับ {recipientName(b, direction)}</div>
+                          {direction === "return" && (
+                            <div className="ems-sender">
+                              ผู้ส่ง {b.customer_name}
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            className="ems-details"
+                            aria-label="ดูรายละเอียดการส่ง"
+                            aria-haspopup="dialog"
+                            onClick={() =>
+                              t.details(s ?? { booking_id: b.id, direction })
+                            }
+                          >
+                            ดูรายละเอียด
+                          </button>
                         </td>
                         <td>
                           {cameras.map((c) => (

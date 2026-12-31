@@ -2921,6 +2921,114 @@ label textarea {
 .ems-toast .notice {
   margin: 0;
 }
+.ems-sender {
+  color: #695e70;
+}
+.ems-details {
+  margin-top: 5px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--pink-dark);
+}
+.ems-details:hover {
+  text-decoration: underline;
+}
+.ems-progress {
+  --step-size: clamp(36px, 10vw, 46px);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  list-style: none;
+  padding: 0;
+  margin: 8px -8px;
+  font-size: clamp(11px, 2.9vw, 13px);
+  line-height: 1.5;
+  color: #756b7e;
+  text-align: center;
+}
+.ems-progress li {
+  position: relative;
+  padding-inline: 2px;
+}
+.ems-progress li + li::before {
+  content: "";
+  position: absolute;
+  height: 3px;
+  top: calc(var(--step-size) / 2 - 1.5px);
+  right: 50%;
+  width: 100%;
+  background: var(--line);
+}
+.ems-progress span {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--step-size);
+  height: var(--step-size);
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  background: #f3eff5;
+}
+.ems-progress svg {
+  width: 55%;
+  height: 55%;
+}
+.ems-progress .reached {
+  color: var(--pink-dark);
+  font-weight: 600;
+}
+.ems-progress li.reached::before,
+.ems-progress .reached span {
+  background: var(--pink);
+  color: white;
+}
+.ems-progress [aria-current] span {
+  box-shadow: 0 0 0 5px var(--pink-soft);
+  animation: ems-arrive 420ms ease-out;
+}
+.ems-progress [data-state="delivered"] {
+  --pink: #188255;
+  --pink-soft: #e0f6eb;
+  color: #146746;
+}
+.ems-progress [data-state="delivery_failed"],
+.ems-progress [data-state="returned_to_sender"] {
+  --pink: #be364d;
+  --pink-soft: #ffe5e7;
+  color: #ac243f;
+}
+@keyframes ems-arrive {
+  from { transform: translateY(3px) scale(0.92); }
+  65% { transform: translateY(-2px) scale(1.04); }
+  to { transform: none; }
+}
+.ems-destination {
+  display: flex;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #fff6f9;
+  overflow-wrap: anywhere;
+}
+.ems-destination svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--pink-dark);
+}
+.ems-destination small,
+.ems-sync small {
+  color: #695e70;
+}
+.ems-destination strong {
+  display: block;
+  font-size: 16px;
+}
+.ems-destination p {
+  white-space: pre-line;
+}
+.ems-sync {
+  justify-content: space-between;
+}
 .ems-timeline {
   padding: 0 0 0 8px;
   list-style: none;

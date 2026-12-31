@@ -88,6 +88,7 @@ export type TrackingBooking = Pick<
   | "status"
   | "reference"
   | "customer_name"
+  | "address"
   | "start_date"
   | "end_date"
   | "delivery_name"
@@ -108,6 +109,9 @@ export type TrackingBooking = Pick<
     | "cancelled"
   >[];
 };
+export function recipientName(booking: TrackingBooking, direction: Direction) {
+  return direction === "return" ? "ร้าน Morii" : booking.customer_name;
+}
 export type PostalEvent = {
   event_time: string;
   status_code: string;
