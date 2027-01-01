@@ -36,6 +36,8 @@ pnpm dev
 
 ## ตั้งค่า Supabase
 
+สำหรับระบบสมาชิกรุ่นนี้ อ่าน [BILLING_SETUP.md](BILLING_SETUP.md) ก่อนลง migration รวมถึงขั้นตอนตรวจฐานเดิมและแผนย้อนกลับ รัน migration ระบบสมาชิกต่อจากชุดเดิมในข้อ 2 ก่อนใช้งานแอปรุ่นนี้ ฐานพัฒนา MQS ลงครบแล้ว ไม่ต้องรันซ้ำ
+
 1. สร้าง Supabase project แล้วเปิด SQL Editor
 2. ฐานข้อมูลใหม่ให้รันไฟล์ใน `supabase/migrations` ตามลำดับ `202610070001_mqs.sql`, `202610070002_admin_owner.sql`, `202610100001_camera_preparation.sql`, `202610110001_return_appointment.sql`, `202612310001_ems_tracking.sql`, `202612310002_financial.sql`, `202701010001_camera_model_images.sql` **ไฟล์ละครั้งเดียว** ฐานข้อมูลเดิมให้เทียบ schema และฟังก์ชันก่อนรันเฉพาะไฟล์ที่ยังขาด ห้าม push ทั้งชุดจากประวัติที่ว่าง
 3. ไป Authentication → Sign In / Providers แล้วปิดการสมัครสมาชิกใหม่ (Allow new users to sign up)
@@ -44,12 +46,12 @@ pnpm dev
 6. กำหนดบัญชีของเจ้าของระบบเป็นแอดมินหลักครั้งแรกด้วย SQL โดยแทนที่อีเมลตัวอย่าง (migration ไม่เลือกเจ้าของให้โดยอัตโนมัติ):
 
 ```sql
-insert into public.admin_members (user_id, display_name, active, role)
-select id, 'ชื่อแอดมินหลัก', true, 'owner'
+insert into public.admin_members (user_id, display_name, active, role, workspace_id)
+select id, 'ชื่อแอดมินหลัก', true, 'owner', '00000000-0000-4000-8000-000000000000'
 from auth.users
 where lower(email) = lower('admin@example.com')
 on conflict (user_id)
-do update set display_name = excluded.display_name, active = true, role = 'owner';
+do nothing;
 ```
 
 ตรวจว่ามีแถวที่เพิ่มจริง:

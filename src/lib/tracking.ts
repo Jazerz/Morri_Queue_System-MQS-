@@ -97,6 +97,7 @@ export type TrackingBooking = Pick<
   | "appointment_time"
   | "return_appointment_time"
 > & {
+  shopName?: string;
   booking_cameras: Pick<
     BookingCamera,
     | "unit_id"
@@ -110,7 +111,11 @@ export type TrackingBooking = Pick<
   >[];
 };
 export function recipientName(booking: TrackingBooking, direction: Direction) {
-  return direction === "return" ? "ร้าน Morii" : booking.customer_name;
+  return direction === "return"
+    ? booking.shopName
+      ? "ร้าน " + booking.shopName
+      : "ร้านให้เช่า"
+    : booking.customer_name;
 }
 export type PostalEvent = {
   event_time: string;

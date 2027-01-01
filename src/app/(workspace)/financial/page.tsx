@@ -13,7 +13,13 @@ export default async function FinancialPage({
   const { db } = await requireOwner().catch((error) => {
     if (error instanceof AccessError)
       redirect(
-        error.status === 403 ? "/" : error.status === 503 ? "/setup" : "/login",
+        error.status === 402
+          ? "/settings/billing"
+          : error.status === 403
+            ? "/"
+            : error.status === 503
+              ? "/setup"
+              : "/login",
       );
     throw error;
   });

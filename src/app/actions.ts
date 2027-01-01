@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requireAdmin, AccessError } from "@/lib/auth";
+import { requireAdmin, requireMember, AccessError } from "@/lib/auth";
+import { hasAccess } from "@/lib/billing/plans";
+import { activate } from "@/lib/billing/signup";
 import {
   CAMERA_IMAGE_BUCKET,
   cameraImageError,
@@ -53,13 +55,19 @@ export async function signIn(
       ok: false,
       error: "อีเมลหรือรหัสผ่านไม่ถูกต้อง หรือไม่สามารถเชื่อมต่อได้",
     };
+  let next = "/";
   try {
-    await requireAdmin();
+    const member = await requireMember();
+    if (!hasAccess(member.membership, Date.now())) next = "/settings/billing";
+    const checkout = form.get("checkout");
+    if (member.isOwner && (checkout === "monthly" || checkout === "yearly"))
+      next = "/checkout?plan=" + checkout;
   } catch {
+    if (await activate(db)) redirect("/dashboard?welcome=1");
     await db.auth.signOut();
     return { ok: false, error: "บัญชีนี้ไม่ได้รับสิทธิ์แอดมิน" };
   }
-  redirect("/");
+  redirect(next);
 }
 export async function signOut() {
   if (configured()) {
@@ -199,7 +207,7 @@ export async function saveCatalog(
   imageForm?: FormData,
 ): Promise<ActionResult> {
   try {
-    const { db } = await requireAdmin();
+    const { db, workspaceId } = await requireAdmin();
     if (!Object.hasOwn(schemas, table))
       return { ok: false, error: "ประเภทข้อมูลไม่ถูกต้อง" };
     const data = schemas[table as keyof typeof schemas].safeParse(input);
@@ -230,7 +238,7 @@ export async function saveCatalog(
         previousImage = model.image_path;
       }
 
-      const path = randomUUID();
+      const path = workspaceId + "_" + randomUUID();
       const { error } = await images.upload(path, file, {
         contentType: file.type,
       });

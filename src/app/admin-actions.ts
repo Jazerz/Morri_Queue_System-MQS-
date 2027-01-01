@@ -28,7 +28,7 @@ function failure(error: unknown): ActionResult {
 
 export async function addAdmin(input: unknown): Promise<ActionResult> {
   try {
-    const { db } = await requireOwner();
+    const { db, workspaceId } = await requireOwner();
     const parsed = z
       .discriminatedUnion("mode", [
         z.object({
@@ -56,6 +56,9 @@ export async function addAdmin(input: unknown): Promise<ActionResult> {
         email: values.email,
         password: values.password,
         email_confirm: true,
+        ...(workspaceId
+          ? { app_metadata: { mqs_admin_shop: workspaceId } }
+          : {}),
       });
       if (error)
         return {

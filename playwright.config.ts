@@ -33,7 +33,17 @@ export default defineConfig({
       : "node node_modules/next/dist/bin/next dev --hostname 127.0.0.1",
     url: baseURL + "/demo",
     reuseExistingServer: !process.env.CI,
-    env: { MQS_DEMO_MODE: "true" },
+    env: {
+      MQS_DEMO_MODE: "true",
+      MQS_BILLING_DEMO_MODE: production ? "false" : "true",
+      MQS_BILLING_ENABLED: "false",
+      MQS_PUBLIC_REGISTRATION_ENABLED: "false",
+      MQS_MONTHLY_SATANG: "",
+      MQS_YEARLY_SATANG: "",
+      NEXT_PUBLIC_SUPABASE_URL: "",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "",
+      SUPABASE_SECRET_KEY: "",
+    },
     timeout: 120000,
   },
 });

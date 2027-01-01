@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireAdmin, AccessError } from "@/lib/auth";
 import { Shell } from "@/components/shell";
+import { reminder } from "@/lib/billing/plans";
 export const dynamic = "force-dynamic";
 export default async function WorkspaceLayout({
   children,
@@ -9,19 +10,24 @@ export default async function WorkspaceLayout({
 }) {
   let name = "";
   let isOwner = false;
+  let note = "",
+    expires: string | null = null;
   try {
     const admin = await requireAdmin();
     name = admin.displayName;
     isOwner = admin.isOwner;
+    note = reminder(admin.membership, admin.checkedAt);
+    expires = admin.membership.expires_at;
   } catch (e) {
     if (e instanceof AccessError) {
       if (e.status === 503) redirect("/setup");
+      if (e.status === 402) redirect("/settings/billing");
       redirect(e.status === 403 ? "/login?denied=1" : "/login");
     }
     throw e;
   }
   return (
-    <Shell name={name} isOwner={isOwner}>
+    <Shell name={name} isOwner={isOwner} note={note} expires={expires}>
       {children}
     </Shell>
   );

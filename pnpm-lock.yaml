@@ -46,6 +46,9 @@ importers:
       react-dom:
         specifier: ^19.2.0
         version: 19.3.0(react@19.3.0)
+      stripe:
+        specifier: 23.4.0
+        version: 23.4.0(@types/node@22.20.5)
       zod:
         specifier: ^4.0.0
         version: 4.6.5
@@ -4484,6 +4487,18 @@ packages:
         integrity: sha512-8r3mkIM/2+PpjHoOtiAW8Rg3jJLHaV7xPwG+YRGrv6FP0wwk/toTpATxWYOW0BKdWwl82VT2tFYi5DlROa0Mxg==,
       }
 
+  stripe@23.4.0:
+    resolution:
+      {
+        integrity: sha512-9TCSxe0M1pQheiq1CwF0at7AOLZn3FWQma5KOk3k239jNZRMbknTsMeNPQO2xCxXEzDAoYn9LNznScfroZq91A==,
+      }
+    engines: { node: ">=20" }
+    peerDependencies:
+      "@types/node": ">=20"
+    peerDependenciesMeta:
+      "@types/node":
+        optional: true
+
   styled-jsx@5.1.6:
     resolution:
       {
@@ -7620,6 +7635,10 @@ snapshots:
   strip-literal@3.1.0:
     dependencies:
       js-tokens: 9.0.1
+
+  stripe@23.4.0(@types/node@22.20.5):
+    optionalDependencies:
+      "@types/node": 22.20.5
 
   styled-jsx@5.1.6(@babel/core@7.29.7(supports-color@7.2.0))(react@19.3.0):
     dependencies:

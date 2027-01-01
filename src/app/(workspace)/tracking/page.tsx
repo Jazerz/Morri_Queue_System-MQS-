@@ -4,7 +4,7 @@ import type { TrackingBooking } from "@/lib/tracking";
 import { TrackingDashboard } from "@/components/tracking-dashboard";
 
 export default async function TrackingPage() {
-  const { db } = await requireAdmin();
+  const { db, shop, membership } = await requireAdmin();
   const bookings = await pages<TrackingBooking>((a, b) =>
     db
       .from("bookings")
@@ -17,8 +17,13 @@ export default async function TrackingPage() {
   );
   return (
     <TrackingDashboard
-      bookings={bookings}
-      returnAddress={process.env.TRACKING_RETURN_ADDRESS?.trim() ?? ""}
+      bookings={bookings.map((b) => ({ ...b, shopName: shop.name }))}
+      returnAddress={
+        shop.return_address ||
+        (membership.plan === "legacy"
+          ? (process.env.TRACKING_RETURN_ADDRESS?.trim() ?? "")
+          : "")
+      }
     />
   );
 }

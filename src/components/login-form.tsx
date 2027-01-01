@@ -5,13 +5,16 @@ import { Notice } from "./ui";
 export function LoginForm({
   denied = false,
   configured = true,
+  checkout,
 }: {
   denied?: boolean;
   configured?: boolean;
+  checkout?: "monthly" | "yearly";
 }) {
   const [state, action, pending] = useActionState(signIn, undefined);
   return (
     <form action={action} className="stack">
+      {checkout && <input type="hidden" name="checkout" value={checkout} />}
       {denied && (
         <Notice kind="error">บัญชีนี้ไม่มีสิทธิ์แอดมิน หรือถูกปิดใช้งาน</Notice>
       )}
@@ -39,11 +42,7 @@ export function LoginForm({
       <button className="button primary" disabled={pending || !configured}>
         {pending ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบ"}
       </button>
-      <p className="help">
-        ใช้อีเมลและรหัสผ่านที่แอดมินหลักสร้างให้
-        <br />
-        หากลืมรหัสผ่าน ให้ติดต่อผู้ดูแลบัญชี
-      </p>
+      <p className="help">หากลืมรหัสผ่าน ให้ติดต่อผู้ดูแลบัญชี</p>
     </form>
   );
 }

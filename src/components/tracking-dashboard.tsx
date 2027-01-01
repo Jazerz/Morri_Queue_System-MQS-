@@ -83,7 +83,9 @@ export function TrackingDashboard({
 }: Props) {
   return (
     <TrackingProvider
-      bookings={bookings}
+      bookings={
+        demo ? bookings.map((b) => ({ ...b, shopName: "Morii" })) : bookings
+      }
       demo={demo}
       returnAddress={returnAddress}
     >

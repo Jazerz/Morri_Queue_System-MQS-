@@ -8,6 +8,7 @@ test-results/
 *.tsbuildinfo
 .vercel/
 tmp/
+supabase/.temp/
 
 .vercel
 .env*

@@ -30,7 +30,7 @@ function reply(data: unknown, status = 200) {
 }
 export async function POST(request: Request) {
   try {
-    const { db } = await requireAdmin();
+    const { db, workspaceId } = await requireAdmin();
     if (
       request.headers.get("content-type")?.split(";")[0] !==
         "application/json" ||
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
       return reply({ events });
     }
     if (cmd.action === "sync") {
-      const result = await syncTracking(cmd.id);
+      const result = await syncTracking(cmd.id, false, workspaceId);
       return reply(result, result.error ? 503 : 200);
     }
     const { error } = await db.rpc("save_shipment", {

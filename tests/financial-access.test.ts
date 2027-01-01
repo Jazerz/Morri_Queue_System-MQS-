@@ -32,7 +32,12 @@ it.each([
   async (role, status) => {
     const from = vi.fn(() => ({
       select: () => ({
-        eq: () => ({ maybeSingle: () => ({ data: { role, active: true } }) }),
+        eq: () => ({
+          maybeSingle: () => ({
+            data: { role, active: true, workspace_id: "shop" },
+          }),
+          single: () => ({ data: { status: "legacy" } }),
+        }),
       }),
     }));
     client.mockResolvedValue({
@@ -44,7 +49,9 @@ it.each([
     await expect(requireOwner()).rejects.toMatchObject({ status });
     expect(await saveFinancial(input)).toMatchObject({ ok: false });
     expect(
-      from.mock.calls.every((args) => String(args) === "admin_members"),
+      from.mock.calls.every((args) =>
+        ["admin_members", "workspaces", "subscriptions"].includes(String(args)),
+      ),
     ).toBe(true);
   },
 );
@@ -59,11 +66,19 @@ it("authorizes an active owner, validates fields and revalidates after saving", 
         ? {
             select: () => ({
               eq: () => ({
-                maybeSingle: () => ({ data: { role: "owner", active: true } }),
+                maybeSingle: () => ({
+                  data: { role: "owner", active: true, workspace_id: "shop" },
+                }),
               }),
             }),
           }
-        : { insert },
+        : ["workspaces", "subscriptions"].includes(table)
+          ? {
+              select: () => ({
+                eq: () => ({ single: () => ({ data: { status: "legacy" } }) }),
+              }),
+            }
+          : { insert },
   });
   expect(await saveFinancial({ ...input, table: "bookings" })).toMatchObject({
     ok: false,

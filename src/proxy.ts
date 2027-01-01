@@ -1,6 +1,16 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { demoMode } from "@/lib/billing/config";
 export async function proxy(request: NextRequest) {
+  // Send the status before the root loading boundary can start streaming.
+  if (request.nextUrl.pathname === "/billing-preview" && !demoMode())
+    return new Response("ไม่พบหน้าที่ต้องการ", {
+      status: 404,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "private, no-store",
+      },
+    });
   let response = NextResponse.next({ request });
   if (
     !process.env.NEXT_PUBLIC_SUPABASE_URL ||

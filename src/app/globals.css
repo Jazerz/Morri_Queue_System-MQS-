@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./financial.css";
+@import "./membership.css";
 
 .admin-panel {
   padding: 24px;

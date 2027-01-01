@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 
-// Restricted to Auth administration and server-only tracking worker RPCs.
+// Restricted to Auth administration, onboarding, billing and tracking workers.
 export function supabaseAuthAdmin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY;

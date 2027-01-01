@@ -10,7 +10,11 @@ export function trackingConfigured() {
     process.env.SUPABASE_SECRET_KEY
   );
 }
-export async function syncTracking(target: string | null, scheduled = false) {
+export async function syncTracking(
+  target: string | null,
+  scheduled = false,
+  workspaceId?: string,
+) {
   const key = process.env.THAILAND_POST_API_TOKEN?.trim();
   const cap = z.coerce
     .number()
@@ -27,6 +31,7 @@ export async function syncTracking(target: string | null, scheduled = false) {
     target,
     scheduled,
     daily_cap: cap.data,
+    ...(!scheduled && { shop_id: workspaceId }),
   });
   if (error) throw error;
   if (data.reason === "busy")

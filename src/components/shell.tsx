@@ -14,6 +14,7 @@ import {
   Table2,
   Package,
   WalletCards,
+  CreditCard,
 } from "lucide-react";
 import { FinancialAccess } from "./financial/access";
 import { signOut } from "@/app/actions";
@@ -32,11 +33,15 @@ export function Shell({
   name,
   demo = false,
   isOwner = false,
+  note,
+  expires,
 }: {
   children: ReactNode;
   name: string;
   demo?: boolean;
   isOwner?: boolean;
+  note?: string;
+  expires?: string | null;
 }) {
   const path = usePathname(),
     router = useRouter();
@@ -51,6 +56,20 @@ export function Shell({
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [router]);
+  useEffect(() => {
+    if (!expires) return;
+    const refresh = () => router.refresh();
+    const remaining = Date.parse(expires) - Date.now();
+    const timer =
+      remaining < 2147483000
+        ? setTimeout(refresh, Math.max(1000, remaining + 500))
+        : undefined;
+    const hourly = setInterval(refresh, 3600000);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(hourly);
+    };
+  }, [expires, router, path]);
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -67,6 +86,15 @@ export function Shell({
         <nav>
           {[
             ...navigation.filter((n) => !n.owner || isOwner),
+            ...(!demo && isOwner
+              ? [
+                  {
+                    href: "/settings/billing",
+                    label: "สมาชิกและการชำระเงิน",
+                    icon: CreditCard,
+                  },
+                ]
+              : []),
             ...(isOwner
               ? [{ href: "/admins", label: "จัดการแอดมิน", icon: ShieldCheck }]
               : []),
@@ -134,6 +162,16 @@ export function Shell({
           </div>
         )}
         <main className="main-content">
+          {note && (
+            <div className="mq-note mb-4" role="status">
+              {note}{" "}
+              {isOwner && (
+                <Link className="underline" href="/settings/billing">
+                  ดูรายละเอียด
+                </Link>
+              )}
+            </div>
+          )}
           <FinancialAccess.Provider value={isOwner}>
             {children}
           </FinancialAccess.Provider>

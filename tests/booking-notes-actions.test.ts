@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { demoBookings } from "../src/lib/demo";
+vi.mock("server-only", () => ({}));
 
 const mocks = vi.hoisted(() => ({
   requireAdmin: vi.fn(),
