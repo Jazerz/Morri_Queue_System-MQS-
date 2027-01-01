@@ -310,7 +310,30 @@ test("catalog, settings, dashboard and export remain usable", async ({
   await page
     .getByRole("button", { name: "เพิ่มรุ่นกล้อง", exact: true })
     .click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  const editor = page.getByRole("dialog");
+  const upload = editor.getByRole("button", { name: "อัปโหลดรูปภาพ" });
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    upload.click(),
+  ]);
+  await chooser.setFiles({
+    name: "camera.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  });
+  const preview = editor.getByRole("img", { name: "ตัวอย่างรูปกล้อง" });
+  await expect(preview).toBeVisible();
+  await expect
+    .poll(() =>
+      preview.evaluate((image: HTMLImageElement) => image.naturalWidth),
+    )
+    .toBe(1);
+  await editor.getByRole("button", { name: "ล้างรูปที่เลือก" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(upload).toBeVisible();
   await page.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
   await page.goto("/demo/settings");
   await expect(

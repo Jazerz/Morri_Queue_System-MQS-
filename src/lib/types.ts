@@ -5,7 +5,12 @@ export const statuses = {
   cancelled: "ยกเลิก",
 } as const;
 export type Status = keyof typeof statuses;
-export type Model = { id: string; name: string; active: boolean };
+export type Model = {
+  id: string;
+  name: string;
+  active: boolean;
+  image_path?: string | null;
+};
 export type Unit = {
   id: string;
   model_id: string;

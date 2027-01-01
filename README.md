@@ -37,7 +37,7 @@ pnpm dev
 ## ตั้งค่า Supabase
 
 1. สร้าง Supabase project แล้วเปิด SQL Editor
-2. ฐานข้อมูลใหม่ให้รันไฟล์ใน `supabase/migrations` ตามลำดับ `202610070001_mqs.sql`, `202610070002_admin_owner.sql`, `202610100001_camera_preparation.sql`, `202610110001_return_appointment.sql`, `202612310001_ems_tracking.sql`, `202612310002_financial.sql` **ไฟล์ละครั้งเดียว** ฐานข้อมูลเดิมให้เทียบ schema และฟังก์ชันก่อนรันเฉพาะไฟล์ที่ยังขาด ห้าม push ทั้งชุดจากประวัติที่ว่าง
+2. ฐานข้อมูลใหม่ให้รันไฟล์ใน `supabase/migrations` ตามลำดับ `202610070001_mqs.sql`, `202610070002_admin_owner.sql`, `202610100001_camera_preparation.sql`, `202610110001_return_appointment.sql`, `202612310001_ems_tracking.sql`, `202612310002_financial.sql`, `202701010001_camera_model_images.sql` **ไฟล์ละครั้งเดียว** ฐานข้อมูลเดิมให้เทียบ schema และฟังก์ชันก่อนรันเฉพาะไฟล์ที่ยังขาด ห้าม push ทั้งชุดจากประวัติที่ว่าง
 3. ไป Authentication → Sign In / Providers แล้วปิดการสมัครสมาชิกใหม่ (Allow new users to sign up)
 4. ตั้ง Site URL เป็น URL เว็บไซต์จริง ส่วน local ใช้ `http://localhost:3000` หากยังทดสอบในเครื่อง
 5. สร้างผู้ใช้ผ่าน Authentication → Users → Add user ด้วยอีเมลและรหัสผ่าน เปิดยืนยันอีเมลให้ผู้ใช้ที่ผู้ดูแลสร้างเอง

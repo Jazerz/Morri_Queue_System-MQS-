@@ -12,11 +12,20 @@ beforeAll(async () => {
   await db.exec(`create role anon; create role authenticated; create schema auth;
     create table auth.users(id uuid primary key,email text);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-    grant usage on schema public,auth to authenticated,anon;`);
+    grant usage on schema public,auth to authenticated,anon;
+    create schema storage;
+    create table storage.buckets (
+      id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]
+    );
+    create table storage.objects (bucket_id text references storage.buckets(id), name text);
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to authenticated,anon;
+    grant select, insert, delete on storage.objects to authenticated,anon;`);
   for (const migration of [
     "202610070001_mqs.sql",
     "202610070002_admin_owner.sql",
     "202612310002_financial.sql",
+    "202701010001_camera_model_images.sql",
   ]) {
     await db.exec(await readFile(`supabase/migrations/${migration}`, "utf8"));
   }
@@ -236,4 +245,35 @@ it("anonymous callers cannot call any membership RPC", async () => {
   ]) {
     await expect(asUser(sql, [], "", "anon")).rejects.toThrow();
   }
+});
+it("restricts camera images to active admins and protects referenced images from cleanup", async () => {
+  const bucket = "camera-model-images";
+  const path = "af6b6355-aa43-4d8d-959d-1a83e43a2567";
+  const upload =
+    "insert into storage.objects (bucket_id, name) values ($1, $2)";
+  const images = "select name from storage.objects where bucket_id = $1";
+  const remove =
+    "delete from storage.objects where bucket_id = $1 returning name";
+
+  await expect(asUser(upload, [bucket, path], outsider)).rejects.toThrow(
+    /row-level security/,
+  );
+  await asUser(upload, [bucket, path], admin);
+  expect((await asUser(images, [bucket], admin)).rows).toEqual([
+    { name: path },
+  ]);
+  expect((await asUser(images, [bucket], outsider)).rows).toEqual([]);
+  expect((await asUser(images, [bucket], "", "anon")).rows).toEqual([]);
+
+  await asUser(
+    "update camera_models set image_path = $1 where name = 'Canon'",
+    [path],
+  );
+  expect((await asUser(remove, [bucket], admin)).rows).toEqual([]);
+  await asUser(
+    "update camera_models set image_path = null where name = 'Canon'",
+  );
+  expect((await asUser(remove, [bucket], admin)).rows).toEqual([
+    { name: path },
+  ]);
 });

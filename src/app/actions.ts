@@ -1,8 +1,14 @@
 "use server";
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireAdmin, AccessError } from "@/lib/auth";
+import {
+  CAMERA_IMAGE_BUCKET,
+  cameraImageError,
+  hasCameraImageSignature,
+} from "@/lib/camera-images";
 import { supabaseServer, configured } from "@/lib/supabase/server";
 import { bookingSchema, priceSchema } from "@/lib/validation";
 import { getBooking } from "@/lib/data";
@@ -190,6 +196,7 @@ export async function saveCatalog(
   table: string,
   id: string | undefined,
   input: unknown,
+  imageForm?: FormData,
 ): Promise<ActionResult> {
   try {
     const { db } = await requireAdmin();
@@ -201,11 +208,59 @@ export async function saveCatalog(
     if (id && !z.uuid().safeParse(id).success)
       return { ok: false, error: "รหัสไม่ถูกต้อง" };
     const record: Record<string, unknown> = data.data;
-    const q = id
+    const images = db.storage.from(CAMERA_IMAGE_BUCKET);
+    let previousImage: string | null = null;
+    let uploadedImage: string | undefined;
+    if (imageForm !== undefined) {
+      const file = imageForm instanceof FormData && imageForm.get("image");
+      if (table !== "camera_models" || !(file instanceof File))
+        return { ok: false, error: "ไฟล์รูปภาพไม่ถูกต้อง" };
+      const imageError = cameraImageError(file);
+      if (imageError) return { ok: false, error: imageError };
+      if (!(await hasCameraImageSignature(file)))
+        return { ok: false, error: "ไฟล์รูปภาพไม่ถูกต้อง" };
+
+      if (id) {
+        const { data: model, error } = await db
+          .from("camera_models")
+          .select("image_path")
+          .eq("id", id)
+          .single();
+        if (error) throw error;
+        previousImage = model.image_path;
+      }
+
+      const path = randomUUID();
+      const { error } = await images.upload(path, file, {
+        contentType: file.type,
+      });
+      if (error)
+        return { ok: false, error: "อัปโหลดรูปภาพไม่สำเร็จ กรุณาลองใหม่" };
+      uploadedImage = path;
+      record.image_path = path;
+    }
+
+    let q = id
       ? db.from(table).update(record).eq("id", id)
       : db.from(table).insert(record);
+    // Only replace the image we read so concurrent edits cannot orphan a photo.
+    if (id && uploadedImage)
+      q = previousImage
+        ? q.eq("image_path", previousImage)
+        : q.is("image_path", null);
     const { error } = await q.select("id").single();
-    if (error) throw error;
+    if (error) {
+      if (uploadedImage) {
+        await images.remove([uploadedImage]);
+        if (id && error.code === "PGRST116")
+          return {
+            ok: false,
+            error: "ข้อมูลรุ่นกล้องมีการเปลี่ยนแปลง กรุณาโหลดข้อมูลล่าสุด",
+          };
+      }
+      throw error;
+    }
+    if (previousImage) await images.remove([previousImage]);
     revalidatePath("/", "layout");
     return { ok: true };
   } catch (e) {

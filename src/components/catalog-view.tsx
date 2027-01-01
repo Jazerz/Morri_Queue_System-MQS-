@@ -1,9 +1,19 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Camera, Package, Pencil, Truck, Plus, Tag } from "lucide-react";
+import {
+  Camera,
+  Package,
+  Pencil,
+  Truck,
+  Plus,
+  Tag,
+  Upload,
+} from "lucide-react";
 import type { Catalog } from "@/lib/types";
 import { money } from "@/lib/dates";
+import { CAMERA_IMAGE_TYPES, cameraImageError } from "@/lib/camera-images";
 import { saveCatalog } from "@/app/actions";
 import { AddButton, Empty, Modal, Notice, PageHeading } from "./ui";
 type Table =
@@ -12,7 +22,7 @@ type Table =
   | "rental_rates"
   | "gadgets"
   | "delivery_methods";
-type Row = Record<string, string | number | boolean>;
+type Row = Record<string, string | number | boolean | null>;
 const tableLabels: Record<Table, string> = {
   camera_models: "รุ่นกล้อง",
   camera_units: "กล้องรายตัว",
@@ -33,6 +43,26 @@ const initial: Record<Table, Row> = {
     active: true,
   },
 };
+
+function CameraArt({ src, alt = "" }: { src?: string; alt?: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className="camera-art">
+      {src && !failed ? (
+        <Image
+          src={src}
+          alt={alt}
+          fill
+          unoptimized
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <Camera size={34} strokeWidth={1.3} aria-hidden="true" />
+      )}
+    </span>
+  );
+}
+
 function CatalogEditor({
   table,
   row,
@@ -51,6 +81,28 @@ function CatalogEditor({
   const [values, setValues] = useState<Row>(row ?? initial[table]),
     [pending, setPending] = useState(false),
     [error, setError] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [photo, setPhoto] = useState<{ file: File; url: string }>();
+  const [photoError, setPhotoError] = useState("");
+  const savedImage = row?.image_path
+    ? `/api/camera-images/${row.image_path}`
+    : undefined;
+  const preview = photo?.url ?? savedImage;
+
+  useEffect(() => {
+    if (photo) return () => URL.revokeObjectURL(photo.url);
+  }, [photo]);
+
+  function selectImage(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+
+    const error = cameraImageError(file);
+    setPhotoError(error ?? "");
+    if (!error) setPhoto({ file, url: URL.createObjectURL(file) });
+  }
+
   const set = (key: string, value: string | number | boolean) =>
     setValues((v) => ({ ...v, [key]: value }));
   async function submit(e: React.FormEvent) {
@@ -62,10 +114,16 @@ function CatalogEditor({
     setPending(true);
     setError("");
     try {
+      let imageForm: FormData | undefined;
+      if (photo) {
+        imageForm = new FormData();
+        imageForm.set("image", photo.file);
+      }
       const result = await saveCatalog(
         table,
         row?.id as string | undefined,
         values,
+        imageForm,
       );
       if (!result.ok) setError(result.error);
       else onSaved();
@@ -94,6 +152,53 @@ function CatalogEditor({
                 required
               />
             </label>
+          )}
+          {table === "camera_models" && (
+            <fieldset className="camera-image-field">
+              <legend>รูปประจำรุ่นกล้อง</legend>
+              <div className="camera-image-picker">
+                <CameraArt key={preview} src={preview} alt="ตัวอย่างรูปกล้อง" />
+                <div className="camera-image-controls">
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept={CAMERA_IMAGE_TYPES.join(",")}
+                    onChange={selectImage}
+                    aria-label="เลือกรูปประจำรุ่นกล้อง"
+                    disabled={pending}
+                    hidden
+                  />
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={() => fileInput.current?.click()}
+                      disabled={pending}
+                    >
+                      <Upload size={15} aria-hidden="true" />
+                      {preview ? "เปลี่ยนรูปภาพ" : "อัปโหลดรูปภาพ"}
+                    </button>
+                    {(photo || photoError) && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={pending}
+                        onClick={() => {
+                          setPhoto(undefined);
+                          setPhotoError("");
+                        }}
+                      >
+                        ล้างรูปที่เลือก
+                      </button>
+                    )}
+                  </div>
+                  <small className="subtle">
+                    JPG, PNG หรือ WebP ขนาดไม่เกิน 3 MB
+                  </small>
+                </div>
+              </div>
+              {photoError && <Notice kind="error">{photoError}</Notice>}
+            </fieldset>
           )}
           {"model_id" in values && (
             <label>
@@ -247,7 +352,7 @@ function CatalogEditor({
           >
             ยกเลิก
           </button>
-          <button className="button primary" disabled={pending}>
+          <button className="button primary" disabled={pending || !!photoError}>
             {pending ? "กำลังบันทึก…" : "บันทึกข้อมูล"}
           </button>
         </div>
@@ -398,9 +503,15 @@ export function CatalogView({
                 .map((m) => (
                   <section className="panel model-card" key={m.id}>
                     <div className="model-header">
-                      <span className="camera-art">
-                        <Camera size={34} strokeWidth={1.3} />
-                      </span>
+                      <CameraArt
+                        key={m.image_path}
+                        src={
+                          m.image_path
+                            ? `/api/camera-images/${m.image_path}`
+                            : undefined
+                        }
+                        alt={`รูปกล้อง ${m.name}`}
+                      />
                       <div>
                         <span className="eyebrow">CAMERA MODEL</span>
                         <h2>{m.name}</h2>
