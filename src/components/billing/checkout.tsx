@@ -4,6 +4,9 @@ import { useState, useEffect, useRef } from "react";
 import { CreditCard, QrCode, ShieldCheck } from "lucide-react";
 import {
   calendarEnd,
+  benefits,
+  monthly,
+  cyclePlan,
   money,
   saving,
   thaiDate,
@@ -72,7 +75,7 @@ export function Checkout({
   const start = method === "promptpay" && extend ? extend : time;
   const end = calendarEnd(start, plan);
   const amount = rates[plan],
-    discount = plan === "yearly" ? saving(rates) : 0;
+    discount = !monthly(plan) ? saving(rates, plan) : 0;
   const waiting =
     result?.status === "waiting" || result?.status === "processing";
   const id = result?.id;
@@ -135,7 +138,15 @@ export function Checkout({
   const rows = [
     ["แพ็กเกจ", titles[plan]],
     ["ชื่อร้าน", shop],
-    ["ระยะเวลา", plan === "monthly" ? "1 เดือน" : "1 ปี"],
+    [
+      "สิทธิ์ของร้าน",
+      "กล้อง " +
+        benefits(plan).cameras +
+        " ตัว · ผู้ใช้ " +
+        benefits(plan).members +
+        " คน",
+    ],
+    ["ระยะเวลา", monthly(plan) ? "1 เดือน" : "1 ปี"],
     settled
       ? ["เริ่มเป็นสมาชิก", thaiDate(result.start ?? start)]
       : ["เริ่มใช้งานโดยประมาณ", thaiDate(start)],
@@ -159,7 +170,7 @@ export function Checkout({
             href={
               demo
                 ? "/billing-preview?plan=" +
-                  (plan === "monthly" ? "yearly" : "monthly")
+                  cyclePlan(benefits(plan).advanced, monthly(plan))
                 : "/pricing"
             }
           >
@@ -211,7 +222,7 @@ export function Checkout({
         {method === "card" ? (
           <p>
             ชำระผ่าน Stripe และต่ออายุอัตโนมัติทุก
-            {plan === "monthly" ? "เดือน" : "ปี"} รอบถัดไปประมาณ{" "}
+            {monthly(plan) ? "เดือน" : "ปี"} รอบถัดไปประมาณ{" "}
             {thaiDate(settled ? (result.end ?? end) : end)}{" "}
             ยกเลิกได้ก่อนถึงรอบถัดไปที่หน้าสมาชิกและการชำระเงิน
           </p>

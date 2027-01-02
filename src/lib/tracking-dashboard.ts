@@ -2,6 +2,7 @@ import { addDays, thaiDate, todayBangkok } from "./dates";
 import { supportsAppointment } from "./preparation";
 import {
   directions,
+  deliveredMessage,
   isEMS,
   isException,
   type Direction,
@@ -19,7 +20,7 @@ export const riskThresholds = {
 export const riskLabels = ["ปกติ", "ควรติดตาม", "เสี่ยงกระทบคิวถัดไป"];
 export const returnPostingDay = (endDate: string, limits = riskThresholds) =>
   addDays(endDate, limits.postReturnDays);
-export type Risk = { level: 0 | 1 | 2; reasons: string[] };
+export type Risk = { level: 0 | 1 | 2; reasons: string[]; upcoming?: string[] };
 type Camera = TrackingBooking["booking_cameras"][number];
 export type TrackingRow = {
   booking: TrackingBooking;
@@ -72,6 +73,7 @@ export function trackingRows(
   shipments: Shipment[],
   now = new Date(),
   limits = riskThresholds,
+  advanced = true,
 ) {
   const today = todayBangkok(now);
   const active = bookings
@@ -143,17 +145,17 @@ export function trackingRows(
                   : s
                     ? "ยังไม่ยืนยันว่าถึงร้าน"
                     : "ยังไม่มีเลขขากลับ";
-                warn(
+                const warning =
                   name +
-                    " " +
-                    issue +
-                    " • คิว MQS-" +
-                    queue.reference +
-                    " ต้องส่ง " +
-                    thaiDate(queue.day, true) +
-                    queue.time,
-                  queue.day <= addDays(today, limits.criticalDays),
-                );
+                  " " +
+                  issue +
+                  " • คิว MQS-" +
+                  queue.reference +
+                  " ต้องส่ง " +
+                  thaiDate(queue.day, true) +
+                  queue.time;
+                (risk.upcoming ??= []).push(warning);
+                warn(warning, queue.day <= addDays(today, limits.criticalDays));
               }
             }
           }
@@ -164,7 +166,7 @@ export function trackingRows(
             direction,
             shipment: s,
             cameras: units,
-            risk,
+            risk: advanced ? risk : { level: 0, reasons: [] },
             problem: !!s && isException(s),
           });
         }
@@ -195,4 +197,48 @@ export function trackingRows(
       b.risk.level - a.risk.level ||
       a.booking.start_date.localeCompare(b.booking.start_date),
   );
+}
+
+// One actionable notification per active parcel or missing return group.
+// A delivered return still needs inspection before the next rental.
+export function emsAlerts(rows: TrackingRow[], now = new Date()) {
+  const today = todayBangkok(now);
+  return rows
+    .flatMap(({ shipment: s, booking: b, direction, cameras, risk }) => {
+      const delivered = s?.tracking_status === "delivered";
+      const late =
+        direction === "return" &&
+        !delivered &&
+        ((!s && returnPostingDay(b.end_date) < today) ||
+          cameras.some((cam) => cam.blocked_end < today));
+      const next = direction === "return" ? (risk.upcoming ?? []) : [];
+      const messages: string[] = [];
+      if (next.length) messages.push("เสี่ยงกระทบคิวถัดไป", ...next);
+      if (late)
+        messages.push(
+          s
+            ? "เลยวันเผื่อคืน ยังไม่ยืนยันว่าถึงร้าน"
+            : "เลยกำหนดส่งคืน ยังไม่มีเลข EMS",
+        );
+      if (
+        delivered &&
+        (direction === "return" ||
+          !s.latest_event_at ||
+          todayBangkok(new Date(s.latest_event_at)) >= addDays(today, -1))
+      )
+        messages.push(deliveredMessage(direction));
+      if (!messages.length) return [];
+      const units = cameras
+        .map((c) => c.model_name + " #" + c.unit_number)
+        .join(", ");
+      return [
+        {
+          id: s?.id ?? b.id + direction,
+          title: "MQS-" + b.reference + (units ? " · " + units : ""),
+          detail: messages.join(" · "),
+          urgent: late || next.length > 0,
+        },
+      ];
+    })
+    .sort((a, b) => Number(b.urgent) - Number(a.urgent));
 }

@@ -66,5 +66,7 @@ export function prices(): Prices {
   return {
     monthly: offer("monthly")?.amount ?? null,
     yearly: offer("yearly")?.amount ?? null,
+    max_monthly: offer("max_monthly")?.amount ?? null,
+    max_yearly: offer("max_yearly")?.amount ?? null,
   };
 }

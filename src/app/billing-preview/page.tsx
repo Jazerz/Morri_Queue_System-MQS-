@@ -4,7 +4,7 @@ import { Frame, Heading } from "@/components/billing/frame";
 import { Checkout } from "@/components/billing/checkout";
 import { MembershipView } from "@/components/billing/membership";
 import { demoMode, prices } from "@/lib/billing/config";
-import { calendarEnd, day } from "@/lib/billing/plans";
+import { isPaid, calendarEnd, day } from "@/lib/billing/plans";
 export default async function Preview({
   searchParams,
 }: {
@@ -52,7 +52,7 @@ export default async function Preview({
           shop="ร้านตัวอย่าง"
           rates={prices()}
           time={time}
-          plan={plan === "yearly" ? "yearly" : "monthly"}
+          plan={isPaid(plan) ? plan : "monthly"}
         />
       )}
     </Frame>

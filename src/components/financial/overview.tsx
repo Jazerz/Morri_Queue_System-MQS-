@@ -154,10 +154,12 @@ function Chart({ points }: { points: Summary["points"] }) {
 }
 
 export function Overview({
+  advanced = true,
   summary: s,
   cameras,
   demand,
 }: {
+  advanced?: boolean;
   summary: Summary;
   cameras: string;
   demand: string;
@@ -195,49 +197,57 @@ export function Overview({
         รายได้คำนวณจากค่าเช่าตามข้อมูลการจองที่ส่งมอบหรือคืนแล้ว
       </p>
       <Chart key={s.points[0]?.label + s.points.length} points={s.points} />
-      <div className="fin-split">
-        <section className="panel fin-panel">
-          <div className="fin-between">
-            <h2>กล้องที่ทำกำไรสูงสุด</h2>
-            <Link prefetch={false} className="text-button" href={cameras}>
-              ดูทั้งหมด
-            </Link>
-          </div>
-          {s.top.map((u, i) => (
-            <div key={u.id} className="fin-line">
-              <span className="fin-rank">{i + 1}</span>
-              <span>
-                {u.model} · {u.code}
-              </span>
-              <b className={u.profit < 0 ? "negative" : ""}>{baht(u.profit)}</b>
+      {!advanced ? (
+        <Link className="mq-note block" href="/pricing">
+          ดูรายงานกำไรรายกล้องและโอกาสเช่าที่พลาดไปด้วย Max →
+        </Link>
+      ) : (
+        <div className="fin-split">
+          <section className="panel fin-panel">
+            <div className="fin-between">
+              <h2>กล้องที่ทำกำไรสูงสุด</h2>
+              <Link prefetch={false} className="text-button" href={cameras}>
+                ดูทั้งหมด
+              </Link>
             </div>
-          ))}
-          {!s.top.length && (
-            <p className="subtle">
-              ยังไม่มีประวัติเช่าหรือรายจ่ายเฉพาะกล้องในช่วงนี้
-            </p>
-          )}
-        </section>
-        <section className="panel fin-panel">
-          <div className="fin-between">
-            <h2>โอกาสเช่าที่พลาดไป</h2>
-            <Link prefetch={false} className="text-button" href={demand}>
-              ดูทั้งหมด
-            </Link>
-          </div>
-          <div className="fin-line">
-            จำนวนโอกาส<b>{s.missed.count} ครั้ง</b>
-          </div>
-          <div className="fin-line">
-            รายได้โดยประมาณ
-            {s.missed.known < s.missed.count && " (เฉพาะที่ทราบ)"}
-            <b>{s.missed.known ? baht(s.missed.estimate) : "—"}</b>
-          </div>
-          <div className="fin-line">
-            รุ่นที่ขาดมากที่สุด<b>{s.missed.top}</b>
-          </div>
-        </section>
-      </div>
+            {s.top.map((u, i) => (
+              <div key={u.id} className="fin-line">
+                <span className="fin-rank">{i + 1}</span>
+                <span>
+                  {u.model} · {u.code}
+                </span>
+                <b className={u.profit < 0 ? "negative" : ""}>
+                  {baht(u.profit)}
+                </b>
+              </div>
+            ))}
+            {!s.top.length && (
+              <p className="subtle">
+                ยังไม่มีประวัติเช่าหรือรายจ่ายเฉพาะกล้องในช่วงนี้
+              </p>
+            )}
+          </section>
+          <section className="panel fin-panel">
+            <div className="fin-between">
+              <h2>โอกาสเช่าที่พลาดไป</h2>
+              <Link prefetch={false} className="text-button" href={demand}>
+                ดูทั้งหมด
+              </Link>
+            </div>
+            <div className="fin-line">
+              จำนวนโอกาส<b>{s.missed.count} ครั้ง</b>
+            </div>
+            <div className="fin-line">
+              รายได้โดยประมาณ
+              {s.missed.known < s.missed.count && " (เฉพาะที่ทราบ)"}
+              <b>{s.missed.known ? baht(s.missed.estimate) : "—"}</b>
+            </div>
+            <div className="fin-line">
+              รุ่นที่ขาดมากที่สุด<b>{s.missed.top}</b>
+            </div>
+          </section>
+        </div>
+      )}
     </>
   );
 }

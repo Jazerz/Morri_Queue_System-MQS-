@@ -1,3 +1,4 @@
+import { benefits } from "@/lib/billing/plans";
 import { redirect } from "next/navigation";
 import { FinancialView } from "@/components/financial/view";
 import { AccessError, requireOwner } from "@/lib/auth";
@@ -10,7 +11,7 @@ export default async function FinancialPage({
 }: {
   searchParams: Promise<Query>;
 }) {
-  const { db } = await requireOwner().catch((error) => {
+  const { db, membership } = await requireOwner().catch((error) => {
     if (error instanceof AccessError)
       redirect(
         error.status === 402
@@ -24,6 +25,9 @@ export default async function FinancialPage({
     throw error;
   });
   const filters = selection(await searchParams, todayBangkok());
-  const data = await loadReport(db, filters);
-  return <FinancialView filters={filters} data={data} />;
+  const advanced = benefits(membership.plan).advanced;
+  if (!advanced && (filters.tab === "cameras" || filters.tab === "demand"))
+    redirect("/financial");
+  const data = await loadReport(db, filters, advanced);
+  return <FinancialView advanced={advanced} filters={filters} data={data} />;
 }

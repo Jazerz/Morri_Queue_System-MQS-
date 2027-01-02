@@ -13,10 +13,10 @@ import { DemandForm } from "./demand-form";
 import { Overview } from "./overview";
 import { Expenses, LostDemand, Profitability } from "./tables";
 
-type Props = { filters: Selection } & (
+type Props = { filters: Selection; advanced?: boolean } & (
   { data: Report; demo?: never } | { data?: never; demo: Source }
 );
-export function FinancialView({ filters, data, demo }: Props) {
+export function FinancialView({ filters, data, demo, advanced = true }: Props) {
   const changes = useDemoChanges();
   const values = useMemo(
     () => (demo ? report(simulate(demo, changes), filters) : data),
@@ -78,16 +78,18 @@ export function FinancialView({ filters, data, demo }: Props) {
       <div className="fin-stack">
         <div className="fin-between fin-navigation">
           <nav aria-label="รายงานการเงิน" className="fin-tabs">
-            {(Object.keys(tabs) as (keyof typeof tabs)[]).map((t) => (
-              <Link
-                key={t}
-                href={href(t)}
-                prefetch={false}
-                aria-current={tab === t ? "page" : undefined}
-              >
-                {tabs[t]}
-              </Link>
-            ))}
+            {(Object.keys(tabs) as (keyof typeof tabs)[])
+              .filter((t) => advanced || (t !== "demand" && t !== "cameras"))
+              .map((t) => (
+                <Link
+                  key={t}
+                  href={href(t)}
+                  prefetch={false}
+                  aria-current={tab === t ? "page" : undefined}
+                >
+                  {tabs[t]}
+                </Link>
+              ))}
           </nav>
           <div className="fin-period">
             {preset !== "custom" && (
@@ -159,6 +161,7 @@ export function FinancialView({ filters, data, demo }: Props) {
           <>
             {values.summary && (
               <Overview
+                advanced={advanced}
                 summary={values.summary}
                 cameras={href("cameras")}
                 demand={href("demand")}

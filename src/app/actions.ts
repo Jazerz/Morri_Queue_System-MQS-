@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireAdmin, requireMember, AccessError } from "@/lib/auth";
-import { hasAccess } from "@/lib/billing/plans";
+import { hasAccess, isPaid } from "@/lib/billing/plans";
 import { activate } from "@/lib/billing/signup";
 import {
   CAMERA_IMAGE_BUCKET,
@@ -19,6 +19,12 @@ import type { ActionResult } from "@/lib/types";
 function failure(error: unknown): ActionResult {
   if (error instanceof AccessError) return { ok: false, error: error.message };
   const e = error as { code?: string; message?: string };
+  if (e.message?.includes("CAMERA_LIMIT"))
+    return {
+      ok: false,
+      error:
+        "ใช้สิทธิ์กล้องครบแล้วหรือมีรายการเปลี่ยนแพ็กเกจค้างอยู่ กรุณาปิดกล้องที่ไม่ได้ใช้หรือตรวจสอบหน้าสมาชิก",
+    };
   if (e.code === "23P01")
     return {
       ok: false,
@@ -60,8 +66,7 @@ export async function signIn(
     const member = await requireMember();
     if (!hasAccess(member.membership, Date.now())) next = "/settings/billing";
     const checkout = form.get("checkout");
-    if (member.isOwner && (checkout === "monthly" || checkout === "yearly"))
-      next = "/checkout?plan=" + checkout;
+    if (member.isOwner && isPaid(checkout)) next = "/checkout?plan=" + checkout;
   } catch {
     if (await activate(db)) redirect("/dashboard?welcome=1");
     await db.auth.signOut();

@@ -1,3 +1,6 @@
+import { benefits } from "@/lib/billing/plans";
+import { activeBookings, activeParcels } from "@/lib/tracking-data";
+import { trackingRows, emsAlerts } from "@/lib/tracking-dashboard";
 import { z } from "zod";
 import { AccessError, requireAdmin } from "@/lib/auth";
 import { pages } from "@/lib/data";
@@ -95,5 +98,25 @@ export async function POST(request: Request) {
   } catch (e) {
     if (e instanceof AccessError) return reply({ error: e.message }, e.status);
     return reply({ error: "เชื่อมต่อระบบพัสดุไม่สำเร็จ กรุณาลองใหม่" }, 503);
+  }
+}
+
+export async function GET() {
+  try {
+    const { db, membership } = await requireAdmin();
+    if (!benefits(membership.plan).advanced)
+      return reply({ error: "ต้องใช้แพ็กเกจ Max" }, 403);
+    const [bookings, shipments] = await Promise.all([
+      activeBookings(db),
+      activeParcels(db),
+    ]);
+    const now = new Date();
+    const alerts = emsAlerts(trackingRows(bookings, shipments, now), now);
+    return reply({ total: alerts.length, first: alerts[0] });
+  } catch (e) {
+    return reply(
+      { error: "โหลดการแจ้งเตือนไม่สำเร็จ" },
+      e instanceof AccessError ? e.status : 503,
+    );
   }
 }

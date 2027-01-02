@@ -1,4 +1,5 @@
 "use server";
+import { benefits, limits } from "@/lib/billing/plans";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { AccessError, requireOwner } from "@/lib/auth";
@@ -15,6 +16,11 @@ function failure(error: unknown): ActionResult {
     };
   if (e.message?.includes("USER_NOT_FOUND"))
     return { ok: false, error: "ไม่พบบัญชีอีเมลนี้ กรุณาเลือกสร้างบัญชีใหม่" };
+  if (e.message?.includes("MEMBER_LIMIT"))
+    return {
+      ok: false,
+      error: "ใช้งานผู้ใช้ครบตามแพ็กเกจแล้ว กรุณาปิดบัญชีที่ไม่ได้ใช้งานก่อน",
+    };
   if (e.code === "23505")
     return {
       ok: false,
@@ -28,7 +34,7 @@ function failure(error: unknown): ActionResult {
 
 export async function addAdmin(input: unknown): Promise<ActionResult> {
   try {
-    const { db, workspaceId } = await requireOwner();
+    const { db, workspaceId, membership } = await requireOwner();
     const parsed = z
       .discriminatedUnion("mode", [
         z.object({
@@ -49,6 +55,15 @@ export async function addAdmin(input: unknown): Promise<ActionResult> {
         ok: false,
         error: "กรอกชื่อ อีเมล และรหัสผ่านใหม่อย่างน้อย 12 ตัวอักษรให้ครบ",
       };
+    if (workspaceId && membership.plan !== "legacy") {
+      const usage = await db.rpc("plan_usage");
+      if (usage.error || !usage.data) throw new Error("USAGE_FAILED");
+      const cap = usage.data.pendingPro
+        ? limits.pro.members
+        : benefits(membership.plan).members;
+      if (cap && usage.data.members.length >= cap)
+        throw new Error("MEMBER_LIMIT");
+    }
     const values = parsed.data;
     if (values.mode === "new") {
       const authAdmin = supabaseAuthAdmin();

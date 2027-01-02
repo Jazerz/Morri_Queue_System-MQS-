@@ -1,3 +1,4 @@
+import { UsagePanel, type Usage } from "@/components/billing/usage";
 import { redirect } from "next/navigation";
 import { Frame, Heading } from "@/components/billing/frame";
 import { MembershipView, type Payment } from "@/components/billing/membership";
@@ -19,6 +20,8 @@ export default async function Billing() {
     if (e instanceof AccessError) redirect("/login");
     throw e;
   });
+  const usage =
+    isOwner && m.plan !== "legacy" ? await db.rpc("plan_usage") : null;
   const history = isOwner
     ? await pages<Payment>((a, b) =>
         db
@@ -35,6 +38,10 @@ export default async function Billing() {
   return (
     <Frame account>
       <Heading title="สมาชิกและการชำระเงิน" subtitle={shop.name} />
+      {usage?.data && (
+        <UsagePanel plan={m.plan} usage={usage.data as Usage} />
+      )}{" "}
+      {usage?.error && <p role="alert">โหลดจำนวนกล้องและผู้ใช้ไม่ได้</p>}
       {isOwner ? (
         <MembershipView
           m={m}

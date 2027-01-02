@@ -311,3 +311,120 @@ it("uses Stripe periods, handles cancellation and ignores stale invoices", async
     ),
   ).toEqual([{ status: "canceled", auto_renew: false, m: 3 }]);
 });
+
+it("enforces Pro and Max quotas, including reactivation, downgrade and pending reservations", async () => {
+  const model = (
+    await one(`select id from camera_models where workspace_id='${w}'`)
+  ).id;
+  const change = async (plan: string) =>
+    db.exec(
+      `update subscriptions set plan='${plan}',status='active',starts_at=now(),expires_at=now()+interval '1 month' where workspace_id='${w}'`,
+    );
+  const add = (start: number, end: number) =>
+    as(
+      owner,
+      `insert into camera_units(model_id,code,number,color) select '${model}','C'||i,i::text,'red' from generate_series(${start},${end}) i`,
+    );
+  await change("monthly");
+  await add(1, 10);
+  await expect(add(11, 11)).rejects.toThrow("CAMERA_LIMIT");
+  await expect(as(admin, "select plan_usage()")).rejects.toThrow(
+    "OWNER_REQUIRED",
+  );
+  await db.exec(
+    `insert into auth.users(id,email) values ('${other}','third@shop.test')`,
+  );
+  await expect(
+    as(owner, "select add_admin_member('third@shop.test','Third')"),
+  ).rejects.toThrow("MEMBER_LIMIT");
+  const demand =
+    "insert into lost_demands(inquiry_date,requested_model_name,rental_start_date,rental_end_date,requested_quantity,reason) values(current_date,'Other',current_date,current_date,1,'missing')";
+  await expect(as(owner, demand)).rejects.toThrow();
+  await change("max_yearly");
+  await as(owner, demand);
+  await as(owner, "select add_admin_member('third@shop.test','Third')");
+  await add(11, 50);
+  await expect(add(51, 51)).rejects.toThrow("CAMERA_LIMIT");
+  await db.exec(
+    `update billing_orders set updated_at=now()-interval '1 day';update subscriptions set starts_at=now()-interval '2 days',expires_at=now()-interval '1 day' where workspace_id='${w}'`,
+  );
+  await expect(reserve("promptpay")).rejects.toThrow("PLAN_CAPACITY");
+  const foreign = (
+    await one(`select id from camera_units where workspace_id<>'${w}'`)
+  ).id;
+  const rows = (await as(owner, `select plan_usage() u`)) as {
+    u: { cameras: { id: string }[] };
+  }[];
+  const ids = rows[0].u.cameras.slice(10).map((c) => c.id);
+  expect(ids).toHaveLength(40);
+  await as(
+    owner,
+    `select plan_usage('{${[...ids, foreign]}}','{${other},${owner}}')`,
+  );
+  expect(
+    await as(old, "select id from camera_units where active"),
+  ).toHaveLength(1);
+  expect(
+    await as(owner, "select jsonb_array_length(plan_usage()->'members') n"),
+  ).toEqual([{ n: 2 }]);
+  await change("trial");
+  const pending = await reserve("promptpay");
+  await expect(
+    as(owner, `update camera_units set active=true where id='${ids[0]}'`),
+  ).rejects.toThrow("CAMERA_LIMIT");
+  await expect(
+    as(owner, `select set_admin_active('${other}',true)`),
+  ).rejects.toThrow("MEMBER_LIMIT");
+  await db.exec(
+    `update billing_orders set status='expired',updated_at=now()-interval '1 day' where id='${pending}'`,
+  );
+  await as(owner, `update camera_units set active=true where id='${ids[0]}'`);
+  const id = (
+    await one(
+      `select (reserve_checkout('${w}','${owner}','cus','max_yearly','promptpay',1,'price')).id`,
+    )
+  ).id;
+  await db.exec(
+    `update billing_orders set provider_id=id::text where id='${id}'`,
+  );
+  await send(id, { plan: "max_yearly" });
+  expect(
+    await as(
+      owner,
+      "select plan,extract(year from expires_at)::int y from subscriptions",
+    ),
+  ).toEqual([{ plan: "max_yearly", y: 2029 }]);
+});
+it("excludes Pro from scheduled EMS while allowing manual refresh, and excludes expired Max", async () => {
+  const shipment = randomUUID();
+  await db.exec(`update bookings set delivery_name='EMS' where workspace_id<>'${w}';
+ insert into booking_shipments(id,booking_id,direction,tracking_number,created_by,updated_by,workspace_id)
+ select '${shipment}',id,'return','EX123456789TH','${old}','${old}',workspace_id from bookings where workspace_id<>'${w}' limit 1;`);
+  const shop = (
+    await one(
+      `select workspace_id from booking_shipments where id='${shipment}'`,
+    )
+  ).workspace_id;
+  const claim = async (scheduled: boolean) =>
+    db.transaction(async (tx) => {
+      await tx.exec("set local role service_role");
+      return (
+        await tx.query(
+          `select claim_tracking(null,${scheduled},100,'${shop}')->>'reason' as reason`,
+        )
+      ).rows[0];
+    });
+  await db.exec(
+    `update subscriptions set plan='yearly',status='active',starts_at=now(),expires_at=now()+interval '1 year' where workspace_id='${shop}'`,
+  );
+  expect(await claim(true)).toEqual({ reason: "empty" });
+  expect(await claim(false)).toEqual({ reason: null });
+  await db.exec(
+    `update tracking_control set available_at=now();update subscriptions set plan='max_monthly' where workspace_id='${shop}'`,
+  );
+  expect(await claim(true)).toEqual({ reason: null });
+  await db.exec(
+    `update tracking_control set available_at=now();update subscriptions set status='expired' where workspace_id='${shop}'`,
+  );
+  expect(await claim(true)).toEqual({ reason: "empty" });
+});

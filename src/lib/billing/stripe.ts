@@ -1,7 +1,7 @@
 import "server-only";
 import Stripe from "stripe";
 import { sandbox, offer } from "./config";
-import type { Paid, Method } from "./plans";
+import { monthly, type Paid, type Method } from "./plans";
 export function stripeClient() {
   const key = sandbox();
   if (!key) throw new Error("BILLING_DISABLED");
@@ -20,7 +20,7 @@ export function validatePrice(price: Stripe.Price, plan: Paid, method: Method) {
     price.billing_scheme !== "per_unit" ||
     price.transform_quantity ||
     (method === "card"
-      ? price.recurring?.interval !== (plan === "monthly" ? "month" : "year") ||
+      ? price.recurring?.interval !== (monthly(plan) ? "month" : "year") ||
         price.recurring.interval_count !== 1 ||
         price.recurring.usage_type !== "licensed"
       : price.type !== "one_time")

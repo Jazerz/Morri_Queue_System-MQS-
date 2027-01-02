@@ -16,6 +16,7 @@ import {
   WalletCards,
   CreditCard,
 } from "lucide-react";
+import { EmsAlerts } from "./ems-alerts";
 import { FinancialAccess } from "./financial/access";
 import { signOut } from "@/app/actions";
 const navigation = [
@@ -32,6 +33,7 @@ export function Shell({
   children,
   name,
   demo = false,
+  advanced = demo,
   isOwner = false,
   note,
   expires,
@@ -39,6 +41,7 @@ export function Shell({
   children: ReactNode;
   name: string;
   demo?: boolean;
+  advanced?: boolean;
   isOwner?: boolean;
   note?: string;
   expires?: string | null;
@@ -172,7 +175,8 @@ export function Shell({
               )}
             </div>
           )}
-          <FinancialAccess.Provider value={isOwner}>
+          {advanced && !demo && path !== "/tracking" && <EmsAlerts />}
+          <FinancialAccess.Provider value={isOwner && advanced}>
             {children}
           </FinancialAccess.Provider>
         </main>

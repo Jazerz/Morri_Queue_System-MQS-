@@ -1,10 +1,38 @@
 export const titles = {
-  trial: "ทดลองใช้ฟรี",
-  monthly: "รายเดือน",
-  yearly: "รายปี",
+  trial: "ทดลองใช้ Max",
+  monthly: "Pro รายเดือน",
+  yearly: "Pro รายปี",
+  max_monthly: "Max รายเดือน",
+  max_yearly: "Max รายปี",
   legacy: "สมาชิกเดิม",
 };
-export type Paid = "monthly" | "yearly";
+// Keep existing checkout links and Stripe metadata valid for Pro.
+export const paidPlans = [
+  "monthly",
+  "yearly",
+  "max_monthly",
+  "max_yearly",
+] as const;
+export type Paid = (typeof paidPlans)[number];
+export function isPaid(value: unknown): value is Paid {
+  return paidPlans.some((code) => code === value);
+}
+export const monthly = (plan: Paid) =>
+  plan === "monthly" || plan === "max_monthly";
+export const limits = {
+  pro: { cameras: 10, members: 2, advanced: false },
+  max: { cameras: 50, members: 8, advanced: true },
+  legacy: { cameras: null, members: null, advanced: true },
+} as const;
+export function benefits(plan: keyof typeof titles) {
+  if (plan === "legacy") return limits.legacy;
+  return plan === "trial" || plan === "max_monthly" || plan === "max_yearly"
+    ? limits.max
+    : limits.pro;
+}
+export const cyclePlan = (max: boolean, annual: boolean): Paid =>
+  max ? (annual ? "max_yearly" : "max_monthly") : annual ? "yearly" : "monthly";
+
 export type Method = "promptpay" | "card";
 export type Prices = Record<Paid, number | null>;
 export const methods = { promptpay: "พร้อมเพย์", card: "บัตรเครดิต / เดบิต" };
@@ -63,14 +91,18 @@ export const money = (value: number | null) =>
     ? "ยังไม่กำหนด"
     : (value / 100).toLocaleString("th-TH", { maximumFractionDigits: 2 }) +
       " บาท";
-export const saving = (p: Prices) =>
-  p.monthly && p.yearly ? Math.max(0, 12 * p.monthly - p.yearly) : 0;
+export function saving(p: Prices, plan: Paid) {
+  const max = benefits(plan).advanced;
+  const month = p[cyclePlan(max, false)],
+    year = p[cyclePlan(max, true)];
+  return month && year ? Math.max(0, 12 * month - year) : 0;
+}
 // Thailand has a fixed UTC+7 offset. Clamp month-end as PostgreSQL does.
 export function calendarEnd(start: number, plan: Paid) {
   const offset = 7 * 3600000;
   const d = new Date(start + offset),
     date = d.getUTCDate();
-  d.setUTCMonth(d.getUTCMonth() + (plan === "monthly" ? 1 : 12), 1);
+  d.setUTCMonth(d.getUTCMonth() + (monthly(plan) ? 1 : 12), 1);
   d.setUTCDate(
     Math.min(
       date,

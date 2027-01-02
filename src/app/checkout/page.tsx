@@ -3,7 +3,13 @@ import { Frame, Heading } from "@/components/billing/frame";
 import { Checkout } from "@/components/billing/checkout";
 import { requireBillingOwner, AccessError } from "@/lib/auth";
 import { prices, sandbox } from "@/lib/billing/config";
-import { hasAccess, openCard, type Method } from "@/lib/billing/plans";
+import {
+  benefits,
+  isPaid,
+  hasAccess,
+  openCard,
+  type Method,
+} from "@/lib/billing/plans";
 import { z } from "zod";
 import { supabaseAuthAdmin } from "@/lib/supabase/admin";
 export const dynamic = "force-dynamic";
@@ -13,8 +19,9 @@ export default async function CheckoutPage({
   searchParams: Promise<{ plan?: string; order?: string }>;
 }) {
   const { plan, order } = await searchParams;
-  if (plan !== "monthly" && plan !== "yearly") redirect("/pricing");
+  if (!isPaid(plan)) redirect("/pricing");
   const {
+    db,
     shop,
     membership: m,
     checkedAt: time,
@@ -43,6 +50,17 @@ export default async function CheckoutPage({
     rates[plan] = data.amount;
   }
   const paid = hasAccess(m, time) && m.plan !== "trial";
+  const cap = benefits(plan);
+  const usage =
+    !order && m.plan !== "legacy" && !cap.advanced
+      ? await db.rpc("plan_usage")
+      : null;
+  const over =
+    usage &&
+    (usage.error ||
+      !usage.data ||
+      usage.data.cameras.length > cap.cameras! ||
+      usage.data.members.length > cap.members!);
   const blocked =
     m.plan === "legacy"
       ? "ร้านเดิมใช้งานได้โดยไม่ต้องชำระเงิน"
@@ -50,7 +68,9 @@ export default async function CheckoutPage({
         ? "มีรายการสมัครผ่านบัตรอยู่แล้ว กรุณาจัดการผ่านหน้าสมาชิก"
         : paid && plan !== m.plan
           ? "เปลี่ยนแพ็กเกจได้เมื่อสิ้นสุดรอบปัจจุบัน"
-          : undefined;
+          : over
+            ? "กรุณาตรวจสอบหน้าสมาชิกก่อนเลือก Pro ให้เหลือกล้องไม่เกิน 10 ตัว และผู้ใช้ไม่เกิน 2 คน"
+            : undefined;
   return (
     <Frame account>
       <Heading title="ชำระค่าสมาชิก" subtitle="ตรวจสอบรายละเอียดก่อนชำระเงิน" />

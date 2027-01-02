@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -35,6 +35,7 @@ import {
 } from "@/lib/tracking";
 import {
   trackingRows,
+  emsAlerts,
   countMetrics,
   matchesMetric,
   metricLabels,
@@ -45,6 +46,8 @@ import { thaiDate } from "@/lib/dates";
 type Props = {
   bookings: TrackingBooking[];
   demo?: Shipment[];
+  advanced?: boolean;
+  automatic?: boolean;
   returnAddress?: string;
 };
 const icons = [
@@ -79,6 +82,8 @@ const defaults = {
 export function TrackingDashboard({
   bookings,
   demo,
+  advanced = !!demo,
+  automatic,
   returnAddress = demo ? "ที่อยู่ร้านตัวอย่าง กรุงเทพฯ" : "",
 }: Props) {
   return (
@@ -89,16 +94,30 @@ export function TrackingDashboard({
       demo={demo}
       returnAddress={returnAddress}
     >
-      <Dashboard bookings={bookings} />
+      <Dashboard
+        bookings={bookings}
+        advanced={advanced}
+        automatic={automatic}
+        demo={demo}
+      />
     </TrackingProvider>
   );
 }
-function Dashboard({ bookings }: Props) {
+function Dashboard({ bookings, advanced, automatic, demo }: Props) {
   const t = useTracking();
   const rows = useMemo(
-    () => trackingRows(bookings, t.shipments),
-    [bookings, t.shipments],
+    () => trackingRows(bookings, t.shipments, new Date(), undefined, advanced),
+    [bookings, t.shipments, advanced],
   );
+  const reload = t.reload;
+  useEffect(() => {
+    if (!advanced || demo) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) reload();
+    }, 300000);
+    return () => clearInterval(timer);
+  }, [advanced, demo, reload]);
+  const alerts = advanced && !t.loading && !t.error ? emsAlerts(rows) : [];
   const counts = countMetrics(rows);
   const [metric, setMetric] = useState(-1);
   const [f, set] = useState(defaults);
@@ -153,24 +172,45 @@ function Dashboard({ bookings }: Props) {
         </button>
       </PageHeading>
       <TrackingNotice />
+      {!demo && (
+        <p className="subtle mb-3">
+          {!advanced
+            ? "อัปเดต EMS ได้ด้วยตนเอง · Max เพิ่มการติดตามอัตโนมัติและแจ้งเตือนในแอป"
+            : automatic
+              ? "เปิดรับการอัปเดต EMS ตามรอบแล้ว ตรวจสอบเวลาซิงก์ล่าสุดในตาราง"
+              : "ยังไม่ได้เปิดอัปเดต EMS อัตโนมัติ การแจ้งเตือนใช้สถานะล่าสุดที่บันทึกไว้"}
+        </p>
+      )}
+      {alerts.length > 0 && (
+        <details className="mq-note mb-4" open>
+          <summary>แจ้งเตือน EMS · {alerts.length} รายการ</summary>
+          {alerts.map((a) => (
+            <div className="mt-2" key={a.id}>
+              <b>{a.title}</b> · {a.detail}
+            </div>
+          ))}
+        </details>
+      )}
       <div className="ems-metrics">
-        {metricLabels.map((label, i) => {
-          const Icon = icons[i];
-          return (
-            <button
-              key={label}
-              aria-pressed={metric === i}
-              onClick={() => setMetric(metric === i ? -1 : i)}
-            >
-              <span>
-                <Icon size={18} />
-                <b>{t.loading || t.error ? "—" : counts[i]}</b>{" "}
-                {i === 0 || i === 6 ? "คิว" : "ชิ้น"}
-              </span>
-              {label}
-            </button>
-          );
-        })}
+        {(advanced ? metricLabels : metricLabels.slice(0, -1)).map(
+          (label, i) => {
+            const Icon = icons[i];
+            return (
+              <button
+                key={label}
+                aria-pressed={metric === i}
+                onClick={() => setMetric(metric === i ? -1 : i)}
+              >
+                <span>
+                  <Icon size={18} />
+                  <b>{t.loading || t.error ? "—" : counts[i]}</b>{" "}
+                  {i === 0 || i === 6 ? "คิว" : "ชิ้น"}
+                </span>
+                {label}
+              </button>
+            );
+          },
+        )}
       </div>
       <section className="panel ems-workspace">
         <div className="ems-filters">
@@ -263,14 +303,16 @@ function Dashboard({ bookings }: Props) {
             />
             เฉพาะพัสดุมีปัญหา
           </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={f.risk}
-              onChange={(e) => set({ ...f, risk: e.target.checked })}
-            />
-            เฉพาะคิวเสี่ยง
-          </label>
+          {advanced && (
+            <label>
+              <input
+                type="checkbox"
+                checked={f.risk}
+                onChange={(e) => set({ ...f, risk: e.target.checked })}
+              />
+              เฉพาะคิวเสี่ยง
+            </label>
+          )}
           <button
             className="text-button"
             onClick={() => {
@@ -304,7 +346,7 @@ function Dashboard({ bookings }: Props) {
                       "พัสดุ",
                       "สถานะ / สถานที่ล่าสุด",
                       "ซิงก์สำเร็จล่าสุด",
-                      "ความเสี่ยง",
+                      ...(advanced ? ["ความเสี่ยง"] : []),
                       "จัดการ",
                     ].map((h) => (
                       <th key={h}>{h}</th>
@@ -369,14 +411,16 @@ function Dashboard({ bookings }: Props) {
                           )}
                         </td>
                         <td>{thaiStamp(s?.last_checked_at ?? null)}</td>
-                        <td>
-                          <b className={"ems-risk-" + risk.level}>
-                            {riskLabels[risk.level]}
-                          </b>
-                          {risk.reasons.map((reason) => (
-                            <div key={reason}>{reason}</div>
-                          ))}
-                        </td>
+                        {advanced && (
+                          <td>
+                            <b className={"ems-risk-" + risk.level}>
+                              {riskLabels[risk.level]}
+                            </b>
+                            {risk.reasons.map((reason) => (
+                              <div key={reason}>{reason}</div>
+                            ))}
+                          </td>
+                        )}
                         <td>
                           {s && <ShipmentActions shipment={s} />}
                           <ManageParcels booking={b}>

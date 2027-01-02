@@ -5,7 +5,11 @@ import {
   postalStatus,
   thaiStamp,
 } from "@/lib/tracking";
-import { trackingRows, countMetrics } from "@/lib/tracking-dashboard";
+import {
+  emsAlerts,
+  trackingRows,
+  countMetrics,
+} from "@/lib/tracking-dashboard";
 import { demoBookings, demoShipments } from "@/lib/demo";
 import { addDays } from "@/lib/dates";
 import {
@@ -206,6 +210,18 @@ it("calculates next dispatch from saved unit buffers, ignores cancelled queues, 
   );
   const row = result.find((r) => r.booking === b && r.direction === "return")!;
   expect(row.risk.level).toBe(2);
+  const alert = emsAlerts(result, when(2))[0];
+  expect(alert.detail).toContain("MQS-800");
+  expect(alert.detail).toContain("พัสดุถึงร้านแล้ว");
+  expect(alert.urgent).toBe(true);
+  expect(
+    emsAlerts(trackingRows([b], [], when(4)), when(4))[0].detail,
+  ).toContain("เลยกำหนดส่งคืน");
+  expect(
+    trackingRows([b, next], [s], when(2), undefined, false).every(
+      (r) => r.risk.level === 0,
+    ),
+  ).toBe(true);
   expect(row.risk.reasons.join()).toContain("รอตรวจรับ • คิว MQS-800");
   expect(row.risk.reasons.join()).not.toContain("801");
   const missing = trackingRows([b, next], [s], when(2)).find(

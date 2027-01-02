@@ -1,3 +1,4 @@
+import { isPaid } from "@/lib/billing/plans";
 import { Camera } from "lucide-react";
 import Link from "next/link";
 import { configured } from "@/lib/supabase/server";
@@ -32,11 +33,7 @@ export default async function LoginPage({
         <LoginForm
           denied={p.denied === "1"}
           configured={ready}
-          checkout={
-            p.checkout === "monthly" || p.checkout === "yearly"
-              ? p.checkout
-              : undefined
-          }
+          checkout={isPaid(p.checkout) ? p.checkout : undefined}
         />
         <section className="new-shop">
           <h2>เพิ่งเริ่มใช้ Morii?</h2>

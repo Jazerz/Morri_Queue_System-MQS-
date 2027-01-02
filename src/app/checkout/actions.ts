@@ -3,7 +3,13 @@ import { z } from "zod";
 import { requireBillingOwner } from "@/lib/auth";
 import { supabaseAuthAdmin } from "@/lib/supabase/admin";
 import { offer, origin, sandbox } from "@/lib/billing/config";
-import { day, openCard, type Paid, type Method } from "@/lib/billing/plans";
+import {
+  isPaid,
+  day,
+  openCard,
+  type Paid,
+  type Method,
+} from "@/lib/billing/plans";
 import {
   stripeClient,
   validatePrice,
@@ -20,7 +26,7 @@ export async function beginCheckout(
 ): Promise<Response> {
   if (
     !sandbox() ||
-    !z.enum(["monthly", "yearly"]).safeParse(plan).success ||
+    !isPaid(plan) ||
     !z.enum(["card", "promptpay"]).safeParse(method).success
   )
     return unavailable;
@@ -66,6 +72,11 @@ export async function beginCheckout(
         price: price.id,
       })
       .single();
+    if (reserved.error?.message?.includes("PLAN_CAPACITY"))
+      return {
+        error:
+          "จำนวนกล้องหรือผู้ใช้เกินสิทธิ์ กรุณาปรับที่หน้าสมาชิกก่อนชำระเงิน",
+      };
     if (reserved.error)
       return {
         error: "มีรายการชำระเงินอยู่แล้ว โปรดตรวจสอบรายการเดิมก่อนเริ่มใหม่",

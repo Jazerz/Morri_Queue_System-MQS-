@@ -68,3 +68,14 @@ it("reports partial provisioning as failure and supports retry via existing acco
   expect(await addAdmin({ ...input, mode: "existing" })).toEqual({ ok: true });
   expect(mocks.createUser).toHaveBeenCalledTimes(1);
 });
+
+it("checks active seats before creating an Auth user", async () => {
+  mocks.requireOwner.mockResolvedValue({
+    workspaceId: "w",
+    membership: { plan: "monthly" },
+    db: { rpc: mocks.rpc },
+  });
+  mocks.rpc.mockResolvedValue({ data: { members: [{}, {}] } });
+  expect((await addAdmin(input)).ok).toBe(false);
+  expect(mocks.createUser).not.toHaveBeenCalled();
+});

@@ -7,7 +7,11 @@ import { report } from "./report";
 import type { Assignment } from "./revenue";
 import type { Category, Demand, Expense } from "./validation";
 
-export async function loadReport(db: SupabaseClient, s: Selection) {
+export async function loadReport(
+  db: SupabaseClient,
+  s: Selection,
+  advanced = true,
+) {
   const overview = s.tab === "overview";
   const { start, end } = s.current;
   const from = overview ? s.previous.start : start;
@@ -82,7 +86,7 @@ export async function loadReport(db: SupabaseClient, s: Selection) {
             .order("id")
             .range(a, b),
         ),
-    overview || s.tab === "demand"
+    advanced && (overview || s.tab === "demand")
       ? pages<Demand>((a, b) =>
           db
             .from("lost_demands")
@@ -98,7 +102,7 @@ export async function loadReport(db: SupabaseClient, s: Selection) {
         )
       : [],
   ]);
-  return report(
+  const result = report(
     {
       models,
       units,
@@ -110,4 +114,6 @@ export async function loadReport(db: SupabaseClient, s: Selection) {
     },
     s,
   );
+  if (!advanced && result.summary) result.summary.top = [];
+  return result;
 }

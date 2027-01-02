@@ -1,15 +1,7 @@
-import Link from "next/link";
-import {
-  ArrowRight,
-  ShieldCheck,
-  QrCode,
-  CreditCard,
-  Check,
-  Plus,
-} from "lucide-react";
+import { PricingCards } from "@/components/billing/pricing-cards";
+import { ShieldCheck, QrCode, CreditCard, Plus } from "lucide-react";
 import { Frame, Heading } from "@/components/billing/frame";
 import { prices, sandbox } from "@/lib/billing/config";
-import { money, saving, titles } from "@/lib/billing/plans";
 export const dynamic = "force-dynamic";
 const faq = [
   [
@@ -26,7 +18,7 @@ const faq = [
   ],
   [
     "สามารถเปลี่ยนแพ็กเกจได้หรือไม่?",
-    "เจ้าของร้านเลือกแพ็กเกจใหม่ได้เมื่อสิ้นสุดรอบเดิม หากผูกบัตรไว้ ให้ยกเลิกการต่ออายุอัตโนมัติก่อน",
+    "เจ้าของร้านเปลี่ยนแพ็กเกจได้เมื่อสิ้นรอบ หากผูกบัตรไว้ให้ยกเลิกการต่ออายุอัตโนมัติก่อน เมื่อลดเป็น Pro ให้เลือกปิดกล้องและผู้ใช้ส่วนเกินในหน้าสมาชิก โดยยังเก็บประวัติเดิมไว้",
   ],
   [
     "สามารถชำระเงินด้วยช่องทางใดได้บ้าง?",
@@ -41,79 +33,14 @@ const faq = [
     "ได้ เจ้าของร้านจัดการได้จากหน้าสมาชิกและการชำระเงิน และยังใช้บริการได้จนสิ้นสุดรอบที่ชำระแล้ว",
   ],
 ];
-const plans = [
-  ["trial", "FREE TRIAL", "วัน", "ไม่ต้องผูกบัตรเครดิต"],
-  ["monthly", "MONTHLY", "เดือน", "ชำระค่าบริการทุกเดือน"],
-  ["yearly", "ANNUAL", "ปี", "ชำระค่าบริการปีละครั้ง"],
-] as const;
 export default function Pricing() {
-  const rates = prices(),
-    discount = saving(rates);
   return (
     <Frame>
       <Heading
         title="เลือกแพ็กเกจสำหรับร้านของคุณ"
-        subtitle="ทดลองใช้งานฟรี 15 วัน โดยไม่ต้องผูกบัตรเครดิต"
+        subtitle="ทดลองใช้ Max ฟรี 15 วัน โดยไม่ต้องผูกบัตรเครดิต"
       />
-      <section className="mq-plans" aria-label="แพ็กเกจสมาชิก">
-        {plans.map(([plan, en, unit, desc]) => {
-          const trial = plan === "trial",
-            amount = trial ? null : rates[plan];
-          return (
-            <article
-              className={"mq-card " + (trial ? "mq-trial" : "")}
-              key={plan}
-            >
-              <div className="mq-label" lang="en">
-                {en}
-              </div>
-              <h2>{titles[plan]}</h2>
-              <div className="mq-term">
-                {amount ? money(amount).split(" ")[0] : trial ? 15 : 1}{" "}
-                <small>
-                  {amount ? "บาท / " : ""}
-                  {unit}
-                </small>
-              </div>
-              <p>{desc}</p>
-              {plan === "yearly" && amount && (
-                <p>
-                  เฉลี่ย {money(Math.round(amount / 12))} / เดือน{" "}
-                  {discount > 0 && (
-                    <strong>ประหยัด {money(discount)} ต่อปี</strong>
-                  )}
-                </p>
-              )}
-              <ul>
-                {[
-                  "ใช้งานฟีเจอร์หลักได้ครบ",
-                  ...(trial
-                    ? ["เริ่มหลังยืนยันอีเมล", "ไม่มีการเรียกเก็บเงินอัตโนมัติ"]
-                    : ["เลือกต่ออายุอัตโนมัติได้", "รองรับพร้อมเพย์และบัตร"]),
-                ].map((f) => (
-                  <li key={f}>
-                    <Check size={16} />
-                    {f}
-                  </li>
-                ))}
-              </ul>
-              {trial ? (
-                <Link className="mq-button solid" href="/register">
-                  ทดลองใช้ฟรี 15 วัน <ArrowRight size={16} />
-                </Link>
-              ) : amount && sandbox() ? (
-                <Link className="mq-button" href={"/checkout?plan=" + plan}>
-                  เลือกแพ็กเกจ{titles[plan]}
-                </Link>
-              ) : (
-                <button disabled className="mq-button">
-                  เร็ว ๆ นี้
-                </button>
-              )}
-            </article>
-          );
-        })}
-      </section>
+      <PricingCards rates={prices()} enabled={!!sandbox()} />
       <div className="mq-pay">
         <span>
           <ShieldCheck size={16} />

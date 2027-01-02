@@ -3,6 +3,10 @@ import Stripe from "stripe";
 import { signupSchema, activate } from "@/lib/billing/signup";
 import { demoMode, prices, sandbox } from "@/lib/billing/config";
 import {
+  benefits,
+  cyclePlan,
+  saving,
+  isPaid,
   calendarEnd,
   remaining,
   reminder,
@@ -254,4 +258,46 @@ it("requires full Stripe settlement for the matching recurring price", () => {
   expect(() =>
     validateInvoice(order, { ...invoice, amount_paid: 0 }, true),
   ).toThrow();
+});
+
+it("separates tier limits, cycles, annual savings and sandbox IDs", () => {
+  config();
+  expect(benefits("trial")).toEqual(benefits("max_yearly"));
+  expect(benefits("monthly")).toEqual({
+    cameras: 10,
+    members: 2,
+    advanced: false,
+  });
+  expect(benefits("max_monthly")).toEqual({
+    cameras: 50,
+    members: 8,
+    advanced: true,
+  });
+  expect(benefits("legacy").cameras).toBeNull();
+  expect(isPaid("legacy")).toBe(false);
+  expect(isPaid(["max_yearly"])).toBe(false);
+  expect(cyclePlan(true, true)).toBe("max_yearly");
+  expect(cyclePlan(false, false)).toBe("monthly");
+  const p = { monthly: 2, yearly: 20, max_monthly: 3, max_yearly: 30 };
+  expect(saving(p, "max_yearly")).toBe(6);
+  expect(saving(p, "yearly")).toBe(4);
+  expect(prices().max_monthly).toBeNull();
+  vi.stubEnv("MQS_MAX_YEARLY_SATANG", "3");
+  vi.stubEnv("STRIPE_MAX_YEARLY_PRODUCT_ID", "prod_max");
+  vi.stubEnv("STRIPE_MAX_YEARLY_ONETIME_PRICE_ID", "price_mp");
+  vi.stubEnv("STRIPE_MAX_YEARLY_RECURRING_PRICE_ID", "price_mc");
+  expect(prices().max_yearly).toBe(3);
+  const price = {
+    id: "price_mc",
+    active: true,
+    product: "prod_max",
+    unit_amount: 3,
+    currency: "thb",
+    billing_scheme: "per_unit",
+    recurring: { interval: "year", interval_count: 1, usage_type: "licensed" },
+  } as Stripe.Price;
+  expect(validatePrice(price, "max_yearly", "card")).toBe(3);
+  expect(() => validatePrice(price, "monthly", "card")).toThrow();
+  expect(calendarEnd(0, "max_monthly")).toBe(calendarEnd(0, "monthly"));
+  expect(calendarEnd(0, "max_yearly")).toBe(calendarEnd(0, "yearly"));
 });

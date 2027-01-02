@@ -1,22 +1,20 @@
 import { requireAdmin } from "@/lib/auth";
-import { pages } from "@/lib/data";
-import type { TrackingBooking } from "@/lib/tracking";
+import { activeBookings } from "@/lib/tracking-data";
+import { benefits } from "@/lib/billing/plans";
+import { trackingConfigured } from "@/lib/tracking-sync";
 import { TrackingDashboard } from "@/components/tracking-dashboard";
 
 export default async function TrackingPage() {
   const { db, shop, membership } = await requireAdmin();
-  const bookings = await pages<TrackingBooking>((a, b) =>
-    db
-      .from("bookings")
-      .select(
-        "id,version,reference,customer_name,address,start_date,end_date,delivery_name,days_before,days_after,status,appointment_time,return_appointment_time,booking_cameras(unit_id,model_id,model_name,unit_number,unit_code,blocked_start,blocked_end,cancelled)",
-      )
-      .in("status", ["booked", "dispatched"])
-      .order("id")
-      .range(a, b),
-  );
+  const bookings = await activeBookings(db);
   return (
     <TrackingDashboard
+      advanced={benefits(membership.plan).advanced}
+      automatic={
+        trackingConfigured() &&
+        process.env.TRACKING_AUTO_SYNC_ENABLED === "true" &&
+        (process.env.TRACKING_CRON_SECRET?.length ?? 0) >= 32
+      }
       bookings={bookings.map((b) => ({ ...b, shopName: shop.name }))}
       returnAddress={
         shop.return_address ||

@@ -9,7 +9,7 @@ export function LoginForm({
 }: {
   denied?: boolean;
   configured?: boolean;
-  checkout?: "monthly" | "yearly";
+  checkout?: import("@/lib/billing/plans").Paid;
 }) {
   const [state, action, pending] = useActionState(signIn, undefined);
   return (

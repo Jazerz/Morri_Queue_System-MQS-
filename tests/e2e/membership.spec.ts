@@ -8,6 +8,16 @@ test("Thai pricing, keyboard FAQ and responsive card alignment", async ({
   await expect(page.getByRole("button", { name: "เร็ว ๆ นี้" })).toHaveCount(2);
   for (const btn of await page.locator("article button").all())
     await expect(btn).toBeDisabled();
+  const pro = page.locator("article").nth(1),
+    max = page.locator("article").nth(2);
+  await expect(pro).toContainText("กล้อง 10 ตัว");
+  await expect(max).toContainText("กล้อง 50 ตัว");
+  await expect(max).toContainText("ติดตาม EMS อัตโนมัติ");
+  await page.getByRole("button", { name: "รายปี", exact: true }).click();
+  await expect(pro).toContainText("ชำระปีละครั้ง");
+  await expect(max).toContainText("ชำระปีละครั้ง");
+  await page.getByRole("button", { name: "รายเดือน", exact: true }).click();
+  await expect(max).toContainText("ชำระทุกเดือน");
   await page.evaluate(() => document.fonts.ready);
   const cards = await page
     .locator("article")
@@ -54,6 +64,8 @@ test("development preview never enables checkout or changes protected pages", as
   });
   await page.goto("/checkout?plan=monthly");
   await expect(page).toHaveURL(/login\?checkout=monthly/);
+  await page.goto("/checkout?plan=max_yearly");
+  await expect(page).toHaveURL(/login\?checkout=max_yearly/);
   await page.goto("/settings/billing");
   await expect(page).toHaveURL(/\/login$/);
   const result = await page.goto("/billing-preview");

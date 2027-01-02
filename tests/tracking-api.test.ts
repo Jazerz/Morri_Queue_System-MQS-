@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { POST } from "@/app/api/tracking/route";
+import { GET, POST } from "@/app/api/tracking/route";
 import { POST as cron } from "@/app/api/tracking/cron/route";
 import { AccessError } from "@/lib/auth";
 vi.mock("server-only", () => ({}));
@@ -153,4 +153,28 @@ it("persists normalized scans and quota counters without forwarding receiver det
     provider_cap: 500,
     results: [{ id, events: [scan], latest: scan, status: "delivered" }],
   });
+});
+
+it("only returns in-app EMS alerts for active advanced memberships", async () => {
+  const query = {
+    select: () => query,
+    in: () => query,
+    is: () => query,
+    order: () => query,
+    range: () => ({ data: [], error: null }),
+  };
+  const from = vi.fn(() => query);
+  mocks.admin.mockResolvedValue({
+    db: { from },
+    membership: { plan: "yearly" },
+  });
+  expect((await GET()).status).toBe(403);
+  expect(from).not.toHaveBeenCalled();
+  for (const plan of ["trial", "max_monthly", "max_yearly", "legacy"]) {
+    mocks.admin.mockResolvedValue({ db: { from }, membership: { plan } });
+    const result = await GET();
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ total: 0 });
+  }
+  expect(mocks.fetch).not.toHaveBeenCalled();
 });

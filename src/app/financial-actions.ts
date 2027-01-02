@@ -1,4 +1,5 @@
 "use server";
+import { benefits } from "@/lib/billing/plans";
 import { revalidatePath } from "next/cache";
 import { AccessError, requireOwner } from "@/lib/auth";
 import { mutation } from "@/lib/financial/validation";
@@ -6,7 +7,7 @@ import type { ActionResult } from "@/lib/types";
 
 export async function saveFinancial(input: unknown): Promise<ActionResult> {
   try {
-    const { db } = await requireOwner();
+    const { db, membership } = await requireOwner();
     const parsed = mutation.safeParse(input);
     if (!parsed.success)
       return {
@@ -14,6 +15,8 @@ export async function saveFinancial(input: unknown): Promise<ActionResult> {
         error: "กรุณาตรวจสอบข้อมูล วันที่ และจำนวนเงินอีกครั้ง",
       };
     const change = parsed.data;
+    if (change.table === "lost_demands" && !benefits(membership.plan).advanced)
+      return { ok: false, error: "รายงานโอกาสเช่าที่พลาดไปสำหรับ Max" };
     const table = db.from(change.table);
     const query =
       change.mode === "create"
